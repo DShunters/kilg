@@ -81,3 +81,62 @@ func TestLoadBooleans(t *testing.T) {
 		t.Errorf("KafkaAutoCreate = %v, want false", cfg.KafkaAutoCreate)
 	}
 }
+
+func TestLoadAuditDefaults(t *testing.T) {
+	// AUD-17: OPENAI_KEY по умолчанию пуст (без бессмысленного
+	// Bearer-заголовка «REDACTED»).
+	oldKey := os.Getenv("OPENAI_KEY")
+	defer os.Setenv("OPENAI_KEY", oldKey)
+	os.Unsetenv("OPENAI_KEY")
+
+	cfg := Load()
+
+	if cfg.HeavyAPIKey != "" {
+		t.Errorf("HeavyAPIKey = %q, want empty default", cfg.HeavyAPIKey)
+	}
+	// AUD-06/AUD-09: дефолты лимитов.
+	if cfg.MaxRequestBytes != 10<<20 {
+		t.Errorf("MaxRequestBytes = %d, want %d",
+			cfg.MaxRequestBytes, 10<<20)
+	}
+	if cfg.IdempotencyTTL != 24*time.Hour {
+		t.Errorf("IdempotencyTTL = %v, want 24h", cfg.IdempotencyTTL)
+	}
+}
+
+func TestLoadBytesEnv(t *testing.T) {
+	oldBytes := os.Getenv("MAX_REQUEST_BYTES")
+	oldTTL := os.Getenv("IDEMPOTENCY_TTL")
+
+	defer func() {
+		os.Setenv("MAX_REQUEST_BYTES", oldBytes)
+		os.Setenv("IDEMPOTENCY_TTL", oldTTL)
+	}()
+
+	// Валидное значение.
+	os.Setenv("MAX_REQUEST_BYTES", "2048")
+	os.Setenv("IDEMPOTENCY_TTL", "90m")
+	cfg := Load()
+	if cfg.MaxRequestBytes != 2048 {
+		t.Errorf("MaxRequestBytes = %d, want 2048", cfg.MaxRequestBytes)
+	}
+	if cfg.IdempotencyTTL != 90*time.Minute {
+		t.Errorf("IdempotencyTTL = %v, want 90m", cfg.IdempotencyTTL)
+	}
+
+	// Невалидное значение — дефолт без паники (AUD-18).
+	os.Setenv("MAX_REQUEST_BYTES", "abc")
+	cfg = Load()
+	if cfg.MaxRequestBytes != 10<<20 {
+		t.Errorf("MaxRequestBytes = %d, want default on bad value",
+			cfg.MaxRequestBytes)
+	}
+
+	// Нуль/отрицательное — дефолт.
+	os.Setenv("MAX_REQUEST_BYTES", "0")
+	cfg = Load()
+	if cfg.MaxRequestBytes != 10<<20 {
+		t.Errorf("MaxRequestBytes = %d, want default on zero",
+			cfg.MaxRequestBytes)
+	}
+}

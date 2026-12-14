@@ -118,14 +118,14 @@ HTTP timeout
                          │ Router                    │
                          │ Job Manager               │
                          │ Kafka Producer            │
-                         │ Kafka Consumer             │
+                         │ Kafka Consumer           │
                          │ SSE Stream Manager        │
                          └─────────────┬─────────────┘
                                        │
                                        │ Kafka
                                        ▼
                  ┌─────────────────────────────────────────┐
-                 │                Kafka                     │
+                 │                Kafka                   │
                  │                                         │
                  │ llm.requests                            │
                  │ llm.events                              │
@@ -547,6 +547,9 @@ replication.factor = 1
 то Kafka защищает от падения consumer/worker/Gateway, но **не защищает от потери самого broker**.
 
 Это критическое ограничение инфраструктуры.
+
+Важно корректно обрабатывать ошибку на этапе запуска если кафка не доступна как на воркере так и на гейтвее. Должна быть понятная ошибка - сейчас гейтвей вообще просто молча не запускается.
+Также требуется предварительно покрыть пакет с кafka тестами! 
 
 ---
 
@@ -1509,7 +1512,7 @@ KAFKA_WORKER_GROUP=heavy-llm-worker
 
 # Heavy LLM
 OPENAI_BASE_URL=https://llm.example.com/v1
-OPENAI_MODEL=...
+OPENAI_MODEL=Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF
 
 HEAVY_LLM_TIMEOUT=2h
 
@@ -2773,3 +2776,339 @@ durable streaming
 
 # 78. 
 
+
+---
+
+# 79. Аудит 2026-12-14 — реестр задач
+
+> Раздел добавлен по результатам полного аудита репозитория
+> (тесты/покрытие/vet/lint/govulncheck + чтение кода). Существующие
+> §§1–78 (спецификация) сохранены без изменений. Задачи синхронизированы
+> с ROADMAP.md (§«План выполнения»). Легенда приоритетов:
+> CRITICAL / HIGH / MEDIUM / LOW. Гипотезы (не подтверждены кодом)
+> помечены HYP-*.
+
+## 79.1 Базовое состояние (зафиксировано до изменений, 2026-12-14)
+
+* Сборка: `go build ./...` — OK. Тесты: `go test ./...` — OK (13 пакетов).
+* `go vet ./...` — OK. `golangci-lint` — 104 предсуществующие находки
+  (wsl_v5×50, goconst×28, cyclop×8, revive×9, gocritic×3, godot×3,
+  prealloc×2, gocognit×1); новые файлы аудита — 0 находок.
+* `govulncheck`: GO-2026-6865 (klauspost/compress v1.19.2, panic на
+  двухблочных кадрах) — **исправлен апгрейдом до v1.20.2** (indirect
+  через sarama; тесты зелёные). Ещё 13 vuln в required-модулях, но
+  недостижимы из кода.
+* Покрытие после исправлений аудита (2026-12-14): api 79.9%,
+  jobs 95.6%, worker 82.5%, protocol 85.7%, остальные без изменений;
+  порог 90% по-прежнему не достигнут в тех же 7 пакетах (AUD-24).
+* Покрытие (baseline, `go test -cover` по пакетам):
+  config 100%, observability 100%, providers/heavy 100%,
+  providers/litellm 100%, jobs 96.2%, streaming 91.9%, protocol 86.7%,
+  router 84.6%, worker 82.3%, api 78.0%, providers/ollama 76.7%,
+  providers 75.3%, kafka 19.0%. Порог 90% НЕ достигнут в 7 пакетах
+  (kafka, providers, providers/ollama, api, worker, protocol, router).
+
+## 79.2 CRITICAL
+
+### AUD-01 (C4). `jobs.Apply`: терминальные статусы не защищены от перезаписи — ✅ ИСПРАВЛЕНО (2026-12-14)
+
+* Подтверждение: `internal/jobs/manager.go:167-195` — любой event
+  безусловно ставит статус (`completed` после `cancelled` откатывает
+  `cancelled → completed`; `started` после `completed` — `running`).
+  `internal/api/jobs.go:133-141` — cancel публикует event с
+  `j.Sequence+1`, что может коллидировать с sequence worker'а
+  (счётчики независимы).
+* Пакеты: jobs, api.
+* Последствия: гонка cancel↔complete даёт недостоверный финальный
+  статус в `GET /v1/jobs/{id}` и в async-ответах.
+* Решение: state machine — терминальные статусы
+  (completed/failed/cancelled) не перезаписываются; non-terminal
+  (queued/started) после терминального игнорируются (кроме явной
+  новой попытки — см. AUD-03). Коллизию sequence cancel-события
+  закрыть отдельным полем/нотацией.
+* BC-риск: низкий — меняет только «некорректные» переходы; legacy
+  consumers видят более стабильные статусы.
+* Тесты: regression в `internal/jobs/manager_test.go` (cancelled→
+  completed, completed→started, повторный terminal).
+* Критерии приёмки: статус job'а после любого порядка event'ов
+  монотонен; тесты зелёные; покрытие jobs ≥ 96%.
+* Зависимости: частично AUD-03 (attempt-модель).
+
+### AUD-02 (R1). Gateway consumer group ломает live-стриминг при N репликах
+
+* Подтверждение: `cmd/gateway/main.go:100` (group `gateway`,
+  `internal/config/config.go:76`); Kafka в группе доставляет запись
+  одному потребителю; SSE-стримы in-memory на реплике
+  (`internal/streaming/dispatcher.go`).
+* Пакеты: api, kafka, config.
+* Последствия: при 2+ репликах gateway событие может быть consumed
+  «не той» репликой → live-клиент видит тишину до replay.
+* Решение: (a) уникальные group id на реплику
+  (`gateway-<hostname>`) + идемпотентный `jobs.Apply`; либо
+  (b) event-router с broadcast. Для v1 — (a).
+* BC-риск: низкий (новый формат group id; старые offsets в группе
+  `gateway` останутся, но не используются новыми репликами).
+* Тесты: интеграционный тест на 2 «реплики» с общим fake-топиком.
+* Критерии приёмки: стрим работает при N репликах; документация.
+* Зависимости: нет.
+
+### AUD-03 (R2). Ребаланс worker'а: повтор генерации с нуля + дубли sequence
+
+* Подтверждение: синхронный `ConsumeClaim`
+  (`internal/kafka/producer.go:470-497`); при rebalance
+  `session.Context()` отменяется, offset не коммитится; новый владелец
+  начинает `seqCounter` с 1 (`internal/worker/worker.go:269-288`) →
+  в `llm.events` два набора событий с одинаковыми sequence; replay
+  (`internal/api/replay.go:32`) фильтрует только по sequence.
+* Пакеты: worker, kafka, protocol, api.
+* Последствия: нечитаемый транскрипт после rebalance; двойная
+  стоимость генерации; «прощальные» 30 минут.
+* Решение: поле `attempt`/`run_id` в payload'ах событий; replay и
+  dispatch используют последнюю attempt; `llm.events` остаётся
+  append-only.
+* BC-риск: средний — новое опциональное поле в payload (omitempty);
+  старые события без поля считаются attempt=0 (адаптер обязателен).
+* Тесты: сценарий «rebalance посреди генерации» (fake consumer,
+  двойная доставка).
+* Критерии приёмки: replay возвращает только последнюю попытку;
+  тесты зелёные.
+* Зависимости: нет; связан с AUD-01.
+
+### AUD-04 (R3). `stream:false` + таймаут харнеса = retry-шторм
+
+* Подтверждение: `completeJobJSON`
+  (`internal/api/chat_json.go`) дожидается terminal-события в том же
+  HTTP-запросе; таймаут харнеса (60–300 с) рвёт соединение; повторный
+  запрос без `Idempotency-Key` = новая генерация.
+* Пакеты: api.
+* Последствия: удвоение генераций и токенов при долгих задачах.
+* Решение: заголовки `X-Request-ID`/`Location` до блокировки; опция
+  `ASYNC_AFTER` (timeout → 202 + job id); документировать `stream:true`
+  как путь для длинных генераций.
+* BC-риск: низкий (новые заголовки; новая env-переменная с
+  выключенным по умолчанию поведением).
+* Тесты: api-тест на 202-путь и на заголовки.
+* Критерии приёмки: long-generation не приводит к дублю при таймауте
+  клиента с Idempotency-Key; без ключа — документированное поведение.
+* Зависимости: AUD-09 (idem TTL).
+
+### AUD-05 (R4). `tool_calls` теряются в non-streaming JSON — ✅ ИСПРАВЛЕНО (2026-12-14)
+
+* Подтверждение: `completionAcc.appendDelta`
+  (`internal/api/chat_json.go`) агрегирует только `content` и
+  `reasoning_content`; `tool_calls` в delta/message отбрасываются.
+* Пакеты: api, protocol.
+* Последствия: агентные харнесы (tools + `stream:false`) получают
+  `finish_reason:"tool_calls"` без вызовов инструментов.
+* Решение: склейка `tool_calls` по `index` (id, function.name,
+  accumulation arguments) и отдача в `choices[0].message.tool_calls`
+  (omitempty). ✅ Реализовано на обоих путях: worker агрегирует
+  tool_calls в `CompletedPayload.ToolCalls`, gateway — в direct-пути
+  (`completionAcc`) и Kafka-пути.
+* BC-риск: низкий (новое опциональное поле).
+* Тесты: юнит-тесты агрегации (дельты по index, несколько вызовов).
+* Критерии приёмки: tool_calls возвращаются; SSE-путь не тронут.
+* Зависимости: нет.
+
+### AUD-06 (H3). Нет лимита размера тела запросов и rate limit — ✅ ЧАСТИЧНО (2026-12-14: MaxBytesReader + 413; rate limit остаётся)
+
+* Подтверждение: `json.NewDecoder(r.Body).Decode` без
+  `http.MaxBytesReader` (`internal/api/chat.go:49`,
+  `internal/api/embeddings.go:39`); rate limiting отсутствует.
+* Пакеты: api.
+* Последствия: DoS через огромное тело (память), медленный DoS.
+* Решение: `MaxBytesReader` с конфигурируемым лимитом
+  (`MAX_REQUEST_BYTES`, дефолт 10 МБ) → 413; rate limit — отдельная
+  задача (MEDIUM, см. AUD-26).
+* BC-риск: низкий (запросы больше лимита раньше проходили — теперь
+  413; лимит по умолчанию большой).
+* Тесты: 413 на тело > лимита; обычное тело проходит.
+* Критерии приёмки: лимит применяется ко всем POST-эндпоинтам.
+* Зависимости: нет.
+
+### AUD-07 (VULN). GO-2026-6865 klauspost/compress — ✅ ИСПРАВЛЕНО
+
+* Апгрейд v1.19.2 → v1.20.2 (indirect, через sarama). `go build`,
+  `go test ./...` — зелёные. Осталось 13 vuln в required-модулях,
+  недостижимых из кода (govulncheck reachability).
+
+## 79.3 HIGH
+
+### AUD-08 (R6). Конкурентность worker'а = число partitions, а не HEAVY_WORKERS
+
+* Подтверждение: `ConsumeClaim` обрабатывает сообщения последовательно
+  (`internal/kafka/producer.go:470-497`); семафор в worker только
+  ограничивает; `KafkaPartitions` = 3 по умолчанию
+  (`internal/config/config.go:79`).
+* Решение: документировать либо пул горутин на claim с ручным
+  offset-менеджментом (аттентика at-least-once сохраняется).
+* BC-риск: средний (порядок в partition при пуле горутин не
+  гарантируется — для независимых request'ов приемлемо).
+* Зависимости: AUD-03.
+
+### AUD-09 (R5). Idempotency-карта неограничена и без TTL — ✅ ИСПРАВЛЕНО (2026-12-14: TTL `IDEMPOTENCY_TTL`, по умолчанию 24ч)
+
+* Подтверждение: `idem map[string]string` (`internal/api/server.go:38`,
+  доступ под `idemMu` — гонки нет; `internal/api/chat.go:1174-1189`).
+* Решение: TTL (по умолчанию 24 ч) + eviction; документировать
+  in-memory-природу (lost on restart, не шарится между репликами).
+* BC-риск: нет. Тесты: TTL-тест с укороченным интервалом.
+
+### AUD-10 (H). MemoryStore job'ов неограничен
+
+* Подтверждение: `internal/jobs/manager.go:45` — map без eviction.
+* Решение: TTL для terminal job'ов (конфиг `JOBS_TTL`), либо внешний
+  store (интерфейс `Store` уже готов).
+* BC-риск: низкий (terminal job может исчезнуть из списка —
+  задокументировать).
+
+### AUD-11 (H1). Replay/recoverJob — полный скан `llm.events` от начала
+
+* Подтверждение: `internal/kafka/replay.go:83-90` (OffsetOldest,
+  full-scan), `internal/api/jobs.go:161` (recoverJob).
+* Решение: per-request курсор/offset либо compacted-топик состояния.
+* BC-риск: низкий (внутренний механизм).
+
+### AUD-12 (H2). Дубли redelivery не дедуплицируются в replay
+
+* Подтверждение: `internal/api/replay.go:32` — фильтрация только по
+  sequence; при redelivery (at-least-once) в логе два одинаковых
+  sequence → клиент видит двойной контент.
+* Решение: дедуп по (request_id, sequence, attempt) — совместно с
+  AUD-03.
+
+### AUD-13 (H4). `GET /v1/jobs/{id}/events` — нет live tail
+
+* Подтверждение: `internal/api/jobs.go:87-110` — разовый replay +
+  `[DONE]` даже для running job.
+* Решение: tail через dispatcher после replay (или документировать
+  поллинг как контракт).
+
+### AUD-14 (H6). Метрики зарегистрированы, но не заполняются
+
+* Подтверждение: `internal/kafka_consumer_lag`,
+  `llm_queue_duration_seconds`, `llm_reasoning_tokens_total`,
+  `llm_output_tokens_total` (см. ROADMAP §14; часть заполнена в C1).
+* Решение: заполнить из available-данных; lag — из sarama offsets.
+
+### AUD-15 (R9). `reasoning_content` отсутствует в non-streaming JSON — ✅ ИСПРАВЛЕНО (2026-12-14)
+
+* Подтверждение: `chatCompletion()` (`internal/api/chat_json.go`)
+  заполняет только `message.content`.
+* Решение: поле `reasoning_content` в AssistantMessage (omitempty),
+  заполнение из `p.Reasoning` при `p.ReasoningAvailable`.
+* BC-риск: нет (omitempty).
+
+### AUD-16. Парсинг Bearer-схемы регистрозависим — ✅ ИСПРАВЛЕНО (2026-12-14)
+
+* Подтверждение: `strings.TrimPrefix(auth, "Bearer ")`
+  (`internal/api/server.go`, withAuth) — `bearer x` → 401; заголовок
+  без схемы трактуется как токен.
+* Решение: case-insensitive схема + явная проверка префикса.
+* BC-риск: нет (только расширение допустимого).
+
+### AUD-17. Дефолтный `OPENAI_KEY` = «REDACTED» — ✅ ИСПРАВЛЕНО (2026-12-14: дефолт пустой)
+
+* Подтверждение: `internal/config/config.go:137` —
+  `getEnv("OPENAI_KEY", "REDACTED")`; провайдер получает бессмысленный
+  Bearer-токен, если ключ не задан.
+* Решение: дефолт "" + пропуск Authorization-заголовка при пустом
+  ключе (проверить heavy/litellm/ollama clients).
+* BC-риск: низкий — поведение меняется только при unset OPENAI_KEY
+  (ныне ломается и так).
+
+## 79.4 MEDIUM
+
+### AUD-18. Некорректные значения env молча игнорируются — ✅ ИСПРАВЛЕНО (2026-12-14: warning через slog)
+
+* Подтверждение: `getDuration`/`getBool`/`getEnv`
+  (`internal/config/config.go:161-203`) — при ошибке парсинга
+  возвращается дефолт без лога.
+* Решение: логировать warning при некорректном значении (config
+  ещё не имеет логгер — вернуть ошибку или писать в stderr до
+  инициализации slog).
+* BC-риск: нет.
+
+### AUD-19 (R8). Нет `/v1/responses` (Responses API)
+
+* Гипотеза (требует проверки на pi/DSH): часть харнесов требует
+  Responses API. Решение: адаптер поверх chat/completions.
+
+### AUD-20 (R13). Heartbeat/meta-чанки вне строгой OpenAI-схемы
+
+* Подтверждение: `writeEvent` (chat.go) — `_meta`-чанки без
+  `choices`. openai-sdktolerant; строгие парсеры могут споткнуться.
+* Решение: проверить на pi/DSH; при проблемах — SSE-comments.
+
+### AUD-21 (R10/R11). Большие файлы и цикломатическая сложность
+
+* Подтверждение: `internal/api/chat.go` — 1189 строк, cyclop 12–16;
+  `internal/worker/worker.go` — 1175 строк.
+* Решение: разбиение по ответственностям (chat_stream/chat_json/
+  chat_common; worker: aggregate/publish/orchestration).
+
+### AUD-22 (R7). Дублирование кода
+
+* Подтверждение: `buildBody`/`buildNonStreamingBody`
+  (`internal/providers/openai_client.go:157-240`) — почти идентичны;
+  извлечение `string(m.Content)` продублировано в chat.go,
+  chat_json.go, worker.go.
+* Решение: unify + хелпер `protocol.MessageContent`.
+
+### AUD-23 (R12). Lint-долг 104 находки
+
+* Все предсуществующие (wsl_v5/goconst/cyclop/revive/...); новые
+  файлы — 0. Решение: точечная зачистка или baseline в .golangci.yml
+  (с обоснованием).
+
+### AUD-24. Покрытие < 90% в 7 пакетах
+
+* kafka 19.0%, providers 75.3%, providers/ollama 76.7%, api 78.0%,
+  worker 82.3%, protocol 86.7%, router 84.6% (baseline §79.1).
+* Решение: целенаправленные тесты (sarama-glue в kafka — через
+  интерфейсы и fakes; ollama-клиент; worker-ветки ошибок).
+* Примечание: kafka 19% отчасти объективна (тонкая обёртка над
+  sarama), но порог 90% — обязательный критерий проекта.
+
+### AUD-25 (H7/A11). Kafka: single-broker, RF=1, нет TLS/SASL
+
+* Подтверждение: `internal/kafka/producer.go` (конфиг без TLS/SASL);
+  PLAN §13.
+* Решение: TLS/SASL-конфиг; multi-broker — инфраструктурная задача.
+
+### AUD-26 (R16/R17). CORS `*` хардкод; нет rate limit
+
+* Подтверждение: `internal/api/server.go:110-112`.
+* Решение: конфиг CORS; token-bucket rate limit (опционально).
+
+### AUD-27. README: нет `POST /v1/embeddings` в списке эндпоинтов — ✅ ИСПРАВЛЕНО (2026-12-14)
+
+* Подтверждение: README.md (список endpoints) vs server.go:102.
+* Решение: дополнить README.
+
+## 79.5 Гипотезы (не подтверждены как баги)
+
+* HYP-1: sarama `AutoCommit.Enable=true` + `MarkMessage`
+  (`internal/kafka/producer.go:282-283, 428`) — проверить, коммитит
+  ли sarama при auto-commit только отмеченные offset'ы или и
+  полученные тоже; если вторые — возможна потеря at-least-once при
+  падении worker'а посреди обработки. Требует эксперимента с реальным
+  Kafka или чтения исходников sarama v1.60.2.
+* HYP-2: `NewULID` паникует при сбое crypto/rand и при overflow
+  entropy (`internal/api/ulid.go:44,52`) — паника внутри HTTP-хендлера
+  роняет соединение (net/http recover'ит, но запрос теряется).
+  Вероятность ничтожна; оставить или заменить на 500.
+* HYP-3: после рестарта gateway список job'ов пуст (MemoryStore),
+  восстановление on-demand (`recoverJob`) — заявлено в ROADMAP §9;
+  проверить UX-последствия для харнесов.
+
+## 79.6 Инварианты, которые нельзя ломать (сводка)
+
+1. Passthrough оригинального тела запроса (`buildBody`, Extra).
+2. Raw SSE passthrough без реконструкции чанков (PLAN §55).
+3. Разделение `llm.events` / `llm.completed` / `llm.failed` / `llm.dlq`.
+4. At-least-once: `MarkMessage` только после terminal-события.
+5. Retry/backoff/DLQ/heartbeat worker'а.
+6. Replay через `Last-Event-ID` (sequence-курсор).
+7. Graceful shutdown: session ctx → отмена без потери offset'а.
+8. Контракты JSON-полей OpenAI-совместимого API (omitempty-расширения разрешены; переименования/удаления — нет).

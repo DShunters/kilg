@@ -30,6 +30,7 @@ type Job struct {
 	Content            string
 	Reasoning          string
 	ReasoningAvailable bool
+	ToolCalls          []protocol.ToolCall
 	Usage              json.RawMessage
 }
 
@@ -152,56 +153,124 @@ func (m *Manager) Ensure(id, provider, model string) {
 
 // Apply updates job state from an event. It returns true when the event
 // moved the job to a terminal state.
+//
+// Статусы подчиняются state machine (PLAN §79.2 AUD-01):
+//
+//   - non-terminal события (queued/started/raw_sse/...) никогда не
+//     перезаписывают терминальный статус;
+//   - completed — финал: не перезаписывается ничем;
+//   - cancelled — финал намерения пользователя: не перезаписывается
+//     ничем (в т.ч. поздним completed от worker'а);
+//   - failed — терминальный, но МОЖЕТ быть перезаписан completed
+//     (успешный retry после ошибки).
+//
+// Метаданные (sequence, счётчик событий, provider/model) обновляются
+// всегда, независимо от перехода статуса.
 func (m *Manager) Apply(ev protocol.Event) bool {
 	m.store.Update(ev.RequestID, func(j *Job) {
-		if j.Provider == "" {
-			j.Provider = ev.Provider
-		}
-		if j.Model == "" {
-			j.Model = ev.Model
-		}
-		if ev.Sequence > j.Sequence {
-			j.Sequence = ev.Sequence
-		}
-		j.Events++
-		switch ev.Type {
-		case protocol.TypeQueued:
-			j.Status = protocol.StatusQueued
-		case protocol.TypeStarted:
-			j.Status = protocol.StatusRunning
-			if j.StartedAt.IsZero() {
-				j.StartedAt = ev.Timestamp
-			}
-		case protocol.TypeCompleted:
-			j.Status = protocol.StatusCompleted
-			j.CompletedAt = ev.Timestamp
-			var p protocol.CompletedPayload
-			if json.Unmarshal(ev.Payload, &p) == nil {
-				j.FinishReason = p.FinishReason
-				j.Content = p.Content
-				j.Reasoning = p.Reasoning
-				j.ReasoningAvailable = p.ReasoningAvailable
-				j.Usage = p.Usage
-			}
-		case protocol.TypeFailed:
-			j.Status = protocol.StatusFailed
-			j.CompletedAt = ev.Timestamp
-			var p protocol.FailedPayload
-			if json.Unmarshal(ev.Payload, &p) == nil {
-				j.Error = p.Error
-			}
-		case protocol.TypeCancelled:
-			j.Status = protocol.StatusCancelled
-			j.CompletedAt = ev.Timestamp
+		applyMetadata(j, ev)
+
+		if canTransition(j.Status, ev.Type) {
+			applyStatus(j, ev)
 		}
 	})
 	j, ok := m.store.Get(ev.RequestID)
 	if !ok {
 		return false
 	}
-	switch j.Status {
-	case protocol.StatusCompleted, protocol.StatusFailed, protocol.StatusCancelled:
+	return isTerminalStatus(j.Status)
+}
+
+// applyMetadata обновляет счётчики и корреляционные поля job'а.
+//
+// Выполняется для любого события, независимо от перехода статуса.
+func applyMetadata(j *Job, ev protocol.Event) {
+	if j.Provider == "" {
+		j.Provider = ev.Provider
+	}
+	if j.Model == "" {
+		j.Model = ev.Model
+	}
+	if ev.Sequence > j.Sequence {
+		j.Sequence = ev.Sequence
+	}
+
+	j.Events++
+}
+
+// applyStatus применяет статус из события (вызывается только когда
+// переход разрешён — см. canTransition).
+func applyStatus(j *Job, ev protocol.Event) {
+	switch ev.Type {
+	case protocol.TypeQueued:
+		j.Status = protocol.StatusQueued
+	case protocol.TypeStarted:
+		j.Status = protocol.StatusRunning
+		if j.StartedAt.IsZero() {
+			j.StartedAt = ev.Timestamp
+		}
+	case protocol.TypeCompleted:
+		applyCompletedPayload(j, ev)
+	case protocol.TypeFailed:
+		applyFailedPayload(j, ev)
+	case protocol.TypeCancelled:
+		j.Status = protocol.StatusCancelled
+		j.CompletedAt = ev.Timestamp
+	}
+}
+
+// applyCompletedPayload фиксирует успешное завершение и извлекает
+// агрегированный результат из payload'а.
+func applyCompletedPayload(j *Job, ev protocol.Event) {
+	j.Status = protocol.StatusCompleted
+	j.CompletedAt = ev.Timestamp
+
+	var p protocol.CompletedPayload
+
+	if json.Unmarshal(ev.Payload, &p) == nil {
+		j.FinishReason = p.FinishReason
+		j.Content = p.Content
+		j.Reasoning = p.Reasoning
+		j.ReasoningAvailable = p.ReasoningAvailable
+		j.ToolCalls = p.ToolCalls
+		j.Usage = p.Usage
+	}
+}
+
+// applyFailedPayload фиксирует ошибку generation из payload'а.
+func applyFailedPayload(j *Job, ev protocol.Event) {
+	j.Status = protocol.StatusFailed
+	j.CompletedAt = ev.Timestamp
+
+	var p protocol.FailedPayload
+
+	if json.Unmarshal(ev.Payload, &p) == nil {
+		j.Error = p.Error
+	}
+}
+
+// isTerminalStatus reports whether the job status is final.
+func isTerminalStatus(status string) bool {
+	return status == protocol.StatusCompleted ||
+		status == protocol.StatusFailed ||
+		status == protocol.StatusCancelled
+}
+
+// canTransition reports whether an event of type evType may change the
+// job status from current. See Apply for the state machine rules.
+func canTransition(current string, evType string) bool {
+	if !isTerminalStatus(current) {
 		return true
 	}
+
+	switch current {
+	case protocol.StatusCancelled, protocol.StatusCompleted:
+		// Финальные статусы не перезаписываются.
+		return false
+	case protocol.StatusFailed:
+		// Успешный retry после ошибки может завершить job.
+		return evType == protocol.TypeCompleted
+	}
+
 	return false
 }

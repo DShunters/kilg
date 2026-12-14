@@ -74,6 +74,9 @@ type CompletedPayload struct {
 	Events uint64 `json:"events"`
 	// DurationMS — длительность генерации в миллисекундах.
 	DurationMS int64 `json:"duration_ms"`
+	// ToolCalls — вызовы инструментов, агрегированные из streaming-дельт
+	// (OpenAI tool_calls). Пустые, если модель их не вызывала.
+	ToolCalls []ToolCall `json:"tool_calls,omitempty"`
 }
 
 // FailedPayload is emitted when a job cannot be completed.

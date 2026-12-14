@@ -120,6 +120,10 @@ test-coverage: test ## Run tests with coverage report
 test-bench: ## Run benchmarks
 	go test -bench=. -benchmem ./...
 
+.PHONY: test-unit
+test-unit: ## Running the Unit Tests
+	@go test -v --cover ./...
+
 # Сборка для Linux (amd64) – go build -o bin/gateway ./cmd/gateway  и  go build -o bin/worker ./cmd/worker
 .PHONY: build
 build:  ## Builds for Linux (amd64) file name bin/gateway and bin/worker

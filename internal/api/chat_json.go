@@ -24,6 +24,7 @@ const (
 	fieldContent          = "content"
 	fieldFinishReason     = "finish_reason"
 	fieldReasoningContent = "reasoning_content"
+	fieldToolCalls        = "tool_calls"
 
 	objChatCompletion = "chat.completion"
 	roleAssistant     = "assistant"
@@ -68,19 +69,30 @@ func (s *Server) respondNonStreaming(
 	)
 }
 
+// jsonResult — агрегированный итог non-streaming completion, из
+// которого строится объект chat.completion.
+type jsonResult struct {
+	id          string
+	model       string
+	created     int64
+	content     string
+	reasoning   string
+	reasoningOK bool
+	finish      string
+	usage       json.RawMessage
+	toolCalls   []protocol.ToolCall
+}
+
 // chatCompletion строит объект chat.completion по OpenAI-спеке
 // (один JSON-ответ для stream:false).
-func chatCompletion(
-	id string,
-	model string,
-	created int64,
-	content string,
-	finishReason string,
-	usage json.RawMessage,
-) protocol.ChatResponse {
+func chatCompletion(res jsonResult) protocol.ChatResponse {
+	created := res.created
+
 	if created == 0 {
 		created = time.Now().Unix()
 	}
+
+	finishReason := res.finish
 
 	if finishReason == "" {
 		finishReason = finishReasonStop
@@ -88,34 +100,46 @@ func chatCompletion(
 
 	contentRaw := json.RawMessage("null")
 
-	if content != "" {
-		if b, err := json.Marshal(content); err == nil {
+	if res.content != "" {
+		if b, err := json.Marshal(res.content); err == nil {
 			contentRaw = b
 		}
 	}
 
 	var usagePtr *protocol.Usage
 
-	if len(usage) > 0 {
+	if len(res.usage) > 0 {
 		var u protocol.Usage
 
-		if json.Unmarshal(usage, &u) == nil {
+		if json.Unmarshal(res.usage, &u) == nil {
 			usagePtr = &u
 		}
 	}
 
+	message := protocol.ChatMessage{
+		Role:    roleAssistant,
+		Content: contentRaw,
+	}
+
+	// reasoning_content отдаётся только если provider его присылал
+	// (AUD-15/R9): DeepSeek-подобные харнесы ожидают это поле.
+	if res.reasoningOK && res.reasoning != "" {
+		message.ReasoningContent = res.reasoning
+	}
+
+	if len(res.toolCalls) > 0 {
+		message.ToolCalls = res.toolCalls
+	}
+
 	return protocol.ChatResponse{
-		ID:      id,
+		ID:      res.id,
 		Object:  objChatCompletion,
 		Created: created,
-		Model:   model,
+		Model:   res.model,
 		Choices: []protocol.Choice{
 			{
-				Index: 0,
-				Message: protocol.ChatMessage{
-					Role:    roleAssistant,
-					Content: contentRaw,
-				},
+				Index:        0,
+				Message:      message,
 				FinishReason: &finishReason,
 			},
 		},
@@ -210,14 +234,17 @@ func (s *Server) writeJobTerminalJSON(
 		writeJSON(
 			w,
 			http.StatusOK,
-			chatCompletion(
-				requestID,
-				model,
-				created,
-				j.Content,
-				j.FinishReason,
-				j.Usage,
-			),
+			chatCompletion(jsonResult{
+				id:          requestID,
+				model:       model,
+				created:     created,
+				content:     j.Content,
+				reasoning:   j.Reasoning,
+				reasoningOK: j.ReasoningAvailable,
+				finish:      j.FinishReason,
+				usage:       j.Usage,
+				toolCalls:   j.ToolCalls,
+			}),
 		)
 
 	case protocol.StatusFailed:
@@ -267,14 +294,17 @@ func (s *Server) writeTerminalEventJSON(
 		writeJSON(
 			w,
 			http.StatusOK,
-			chatCompletion(
-				requestID,
-				model,
-				ev.Timestamp.Unix(),
-				p.Content,
-				p.FinishReason,
-				p.Usage,
-			),
+			chatCompletion(jsonResult{
+				id:          requestID,
+				model:       model,
+				created:     ev.Timestamp.Unix(),
+				content:     p.Content,
+				reasoning:   p.Reasoning,
+				reasoningOK: p.ReasoningAvailable,
+				finish:      p.FinishReason,
+				usage:       p.Usage,
+				toolCalls:   p.ToolCalls,
+			}),
 		)
 
 	case protocol.TypeFailed:
@@ -311,6 +341,7 @@ type completionAcc struct {
 	usage     json.RawMessage
 	content   strings.Builder
 	reasoning strings.Builder
+	toolCalls []protocol.ToolCall
 }
 
 func (a *completionAcc) absorb(raw string) {
@@ -362,11 +393,26 @@ func (a *completionAcc) absorbChoice(ch map[string]any) {
 
 	if delta, ok := ch[fieldDelta].(map[string]any); ok {
 		a.appendDelta(delta)
+
+		// Streaming-дельты tool_calls склеиваются по index.
+		if len(toolCallsOf(delta[fieldToolCalls])) > 0 {
+			a.toolCalls = protocol.MergeToolCallDeltas(
+				a.toolCalls,
+				toolCallsOf(delta[fieldToolCalls]),
+			)
+		}
+
 		return
 	}
 
 	if msg, ok := ch[fieldMessage].(map[string]any); ok {
 		a.appendDelta(msg)
+
+		// Non-streaming объект содержит полный массив tool_calls
+		// без index — он не склеивается, а замещает агрегат.
+		if tc := toolCallsOf(msg[fieldToolCalls]); len(tc) > 0 {
+			a.toolCalls = tc
+		}
 	}
 }
 
@@ -378,6 +424,28 @@ func (a *completionAcc) appendDelta(d map[string]any) {
 	if s, ok := d[fieldReasoningContent].(string); ok {
 		a.reasoning.WriteString(s)
 	}
+}
+
+// toolCallsOf декодирует произвольное значение tool_calls из
+// разобранного JSON-ответа провайдера.
+func toolCallsOf(v any) []protocol.ToolCall {
+	if v == nil {
+		return nil
+	}
+
+	b, err := json.Marshal(v)
+
+	if err != nil {
+		return nil
+	}
+
+	var tc []protocol.ToolCall
+
+	if err := json.Unmarshal(b, &tc); err != nil {
+		return nil
+	}
+
+	return tc
 }
 
 // completeDirectJSON отвечает на non-streaming запрос (stream:false)
@@ -482,6 +550,7 @@ func (s *Server) completeDirectJSON(
 			j.Content = acc.content.String()
 			j.Reasoning = acc.reasoning.String()
 			j.ReasoningAvailable = acc.reasoning.Len() > 0
+			j.ToolCalls = acc.toolCalls
 			j.FinishReason = finish
 			j.Usage = acc.usage
 		},
@@ -502,13 +571,16 @@ func (s *Server) completeDirectJSON(
 	writeJSON(
 		w,
 		http.StatusOK,
-		chatCompletion(
-			id,
-			model,
-			acc.created,
-			acc.content.String(),
-			finish,
-			acc.usage,
-		),
+		chatCompletion(jsonResult{
+			id:          id,
+			model:       model,
+			created:     acc.created,
+			content:     acc.content.String(),
+			reasoning:   acc.reasoning.String(),
+			reasoningOK: acc.reasoning.Len() > 0,
+			finish:      finish,
+			usage:       acc.usage,
+			toolCalls:   acc.toolCalls,
+		}),
 	)
 }

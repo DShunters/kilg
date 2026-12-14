@@ -451,18 +451,20 @@ func (w *Worker) buildProviderRequest(
 type streamAggregation struct {
 	content   strings.Builder
 	reasoning strings.Builder
+	toolCalls []protocol.ToolCall
 	usage     json.RawMessage
 	finish    string
 	rawEvents uint64
 }
 
 // providerChunk — минимальный срез OpenAI-compatible чанка для
-// агрегации content/reasoning/usage/finish_reason.
+// агрегации content/reasoning/tool_calls/usage/finish_reason.
 type providerChunk struct {
 	Choices []struct {
 		Delta struct {
-			Content          *string `json:"content"`
-			ReasoningContent *string `json:"reasoning_content"`
+			Content          *string             `json:"content"`
+			ReasoningContent *string             `json:"reasoning_content"`
+			ToolCalls        []protocol.ToolCall `json:"tool_calls"`
 		} `json:"delta"`
 		FinishReason *string `json:"finish_reason"`
 	} `json:"choices"`
@@ -493,6 +495,14 @@ func (a *streamAggregation) absorb(raw string) {
 		// (PLAN §33): Gateway не «извлекает мысли» из текста сам.
 		if c.Delta.ReasoningContent != nil {
 			a.reasoning.WriteString(*c.Delta.ReasoningContent)
+		}
+
+		// tool_calls склеиваются по index (OpenAI streaming spec).
+		if len(c.Delta.ToolCalls) > 0 {
+			a.toolCalls = protocol.MergeToolCallDeltas(
+				a.toolCalls,
+				c.Delta.ToolCalls,
+			)
 		}
 
 		if c.FinishReason != nil && *c.FinishReason != "" {
@@ -700,6 +710,7 @@ func (w *Worker) publishCompletion(
 		Stream:             true,
 		Events:             agg.rawEvents,
 		DurationMS:         completedAt.Sub(startedAt).Milliseconds(),
+		ToolCalls:          agg.toolCalls,
 	}
 
 	// Terminal event в llm.events.

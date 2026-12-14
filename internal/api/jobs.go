@@ -25,6 +25,7 @@ func jobInfo(j *jobs.Job) protocol.JobInfo {
 		Error:        j.Error,
 		Content:      j.Content,
 		Reasoning:    j.Reasoning,
+		ToolCalls:    j.ToolCalls,
 		Usage:        j.Usage,
 		ReasoningOK:  j.ReasoningAvailable,
 	}

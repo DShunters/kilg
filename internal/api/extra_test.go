@@ -79,7 +79,7 @@ func newTestServerWithProviders(
 		metrics:   srv.metrics,
 		log:       srv.log,
 		providers: provs,
-		idem:      map[string]string{},
+		idem:      map[string]idemEntry{},
 	}
 }
 
@@ -812,4 +812,263 @@ func waitForRequestsRecord(
 	t.Fatal("no record in llm.requests")
 
 	return ""
+}
+
+// TestChatJSONNonStreamingToolCalls: tool_calls из streaming-дельт
+// попадают в non-streaming JSON-ответ (AUD-05/R4).
+func TestChatJSONNonStreamingToolCalls(t *testing.T) {
+	const tcStart = `{"id":"chatcmpl-tc","object":"chat.completion.chunk",
+		"created":1793115291,"model":"upstream-model",
+		"choices":[{"index":0,"delta":{"tool_calls":[
+		{"index":0,"id":"call_1","type":"function",
+		"function":{"name":"get_weather","arguments":""}}]}}]}`
+	const tcArgs = `{"id":"chatcmpl-tc","object":"chat.completion.chunk",
+		"created":1793115291,"model":"upstream-model",
+		"choices":[{"index":0,"delta":{"tool_calls":[
+		{"index":0,"function":{"arguments":"{\"city\": \"MSK\"}"}}]}}]}`
+
+	const tcFinal = `{"id":"chatcmpl-tc","object":"chat.completion.chunk",
+		"created":1793115291,"model":"upstream-model",
+		"choices":[{"index":0,"delta":{},
+		"finish_reason":"tool_calls"}]}`
+
+	srv := newTestServerWithProviders(t, map[string]providers.Provider{
+		providerLiteLLM: &fakeStreamProvider{
+			name:  providerLiteLLM,
+			model: providerLiteLLMModel,
+			events: []providers.ProviderEvent{
+				{Type: providers.EventRawSSE, Raw: tcStart},
+				{Type: providers.EventRawSSE, Raw: tcArgs},
+				{Type: providers.EventRawSSE, Raw: tcFinal},
+				{Type: providers.EventDone},
+			},
+		},
+	})
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/chat/completions",
+		strings.NewReader(chatBodyNonStream),
+	)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body = %s",
+			rec.Code, rec.Body.String())
+	}
+
+	var resp protocol.ChatResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	if len(resp.Choices) != 1 {
+		t.Fatalf("choices = %d, want 1", len(resp.Choices))
+	}
+
+	c := resp.Choices[0]
+
+	if c.FinishReason == nil || *c.FinishReason != "tool_calls" {
+		t.Errorf("finish_reason = %v, want tool_calls",
+			c.FinishReason)
+	}
+	if len(c.Message.ToolCalls) != 1 {
+		t.Fatalf("tool_calls = %+v, want 1", c.Message.ToolCalls)
+	}
+
+	tc := c.Message.ToolCalls[0]
+
+	if tc.ID != "call_1" || tc.Function.Name != "get_weather" {
+		t.Errorf("tool call = %+v, want call_1/get_weather", tc)
+	}
+	if tc.Function.Arguments != `{"city": "MSK"}` {
+		t.Errorf("arguments = %q, want merged JSON",
+			tc.Function.Arguments)
+	}
+}
+
+// TestChatJSONNonStreamingReasoning: reasoning_content провайдера
+// возвращается в JSON-ответе (AUD-15/R9).
+func TestChatJSONNonStreamingReasoning(t *testing.T) {
+	const chunkReason = `{"id":"chatcmpl-r","object":"chat.completion.chunk",
+		"created":1793115291,"model":"upstream-model",
+		"choices":[{"index":0,
+		"delta":{"reasoning_content":"думаю вслух"}}]}`
+
+	const chunkFinal = `{"id":"chatcmpl-r","object":"chat.completion.chunk",
+		"created":1793115291,"model":"upstream-model",
+		"choices":[{"index":0,"delta":{"content":"ответ"},
+		"finish_reason":"stop"}]}`
+
+	srv := newTestServerWithProviders(t, map[string]providers.Provider{
+		providerLiteLLM: &fakeStreamProvider{
+			name:  providerLiteLLM,
+			model: providerLiteLLMModel,
+			events: []providers.ProviderEvent{
+				{Type: providers.EventRawSSE, Raw: chunkReason},
+				{Type: providers.EventRawSSE, Raw: chunkFinal},
+				{Type: providers.EventDone},
+			},
+		},
+	})
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/chat/completions",
+		strings.NewReader(chatBodyNonStream),
+	)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body = %s",
+			rec.Code, rec.Body.String())
+	}
+
+	var resp protocol.ChatResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	c := resp.Choices[0]
+
+	if c.Message.ReasoningContent != "думаю вслух" {
+		t.Errorf("reasoning_content = %q, want 'думаю вслух'",
+			c.Message.ReasoningContent)
+	}
+	if string(c.Message.Content) != `"ответ"` {
+		t.Errorf("content = %s, want \"ответ\"", c.Message.Content)
+	}
+}
+
+// TestRequestBodyLimit: тело больше MaxRequestBytes -> 413 (AUD-06).
+func TestRequestBodyLimit(t *testing.T) {
+	srv := newTestServerWithProviders(t, map[string]providers.Provider{
+		providerLiteLLM: &fakeStreamProvider{
+			name:  providerLiteLLM,
+			model: providerLiteLLMModel,
+			events: []providers.ProviderEvent{
+				{Type: providers.EventDone},
+			},
+		},
+	})
+	srv.cfg.MaxRequestBytes = 32
+
+	big := strings.Repeat("x", 64)
+	body := `{"model":"litellm","stream":true,` +
+		`"messages":[{"role":"user","content":"` + big + `"}]}`
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/chat/completions",
+		strings.NewReader(body),
+	)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413, body = %s",
+			rec.Code, rec.Body.String())
+	}
+
+	// Маленькое тело по-прежнему проходит (валидация до provider'а).
+	srv.cfg.MaxRequestBytes = 4096
+
+	small := `{"model":"litellm","stream":false,` +
+		`"messages":[{"role":"user","content":"hi"}]}`
+
+	req = httptest.NewRequest(
+		http.MethodPost,
+		"/v1/chat/completions",
+		strings.NewReader(small),
+	)
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code == http.StatusRequestEntityTooLarge {
+		t.Fatalf("small body must not be rejected: %s",
+			rec.Body.String())
+	}
+}
+
+// TestBearerSchemeCaseInsensitive: схема Authorization
+// регистронезависима (AUD-16); заголовок без схемы — legacy-поведение.
+// authSecret is the API key used in bearer-scheme tests (AUD-16).
+const authSecret = "secret"
+
+func TestBearerSchemeCaseInsensitive(t *testing.T) {
+	srv, _, _ := newTestServer(t)
+	srv.cfg.APIKeys = []string{authSecret}
+
+	cases := []struct {
+		header string
+		want   int
+	}{
+		{"Bearer " + authSecret, http.StatusOK},
+		{"bearer " + authSecret, http.StatusOK},
+		{"BEARER " + authSecret, http.StatusOK},
+		{authSecret, http.StatusOK}, // legacy: токен без схемы
+		{"Bearer wrong", http.StatusUnauthorized},
+		{"", http.StatusUnauthorized},
+	}
+
+	for _, c := range cases {
+		req := httptest.NewRequest(http.MethodGet, "/v1/jobs", nil)
+		if c.header != "" {
+			req.Header.Set("Authorization", c.header)
+		}
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+
+		if rec.Code != c.want {
+			t.Errorf("header %q: status = %d, want %d",
+				c.header, rec.Code, c.want)
+		}
+	}
+}
+
+// idemReqID is the request id used in idempotency tests (AUD-09).
+const idemReqID = "REQ1"
+
+// TestIdempotencyTTL: записи идемпотентности истекают по TTL
+// (AUD-09), карта не растёт неограниченно.
+func TestIdempotencyTTL(t *testing.T) {
+	srv, _, _ := newTestServer(t)
+	srv.cfg.IdempotencyTTL = 50 * time.Millisecond
+
+	srv.idempotentSet("KEY1", idemReqID)
+
+	if got := srv.idempotentGet("KEY1"); got != idemReqID {
+		t.Fatalf("get = %q, want %s", got, idemReqID)
+	}
+
+	time.Sleep(80 * time.Millisecond)
+
+	if got := srv.idempotentGet("KEY1"); got != "" {
+		t.Errorf("expired entry: get = %q, want empty", got)
+	}
+
+	// Lazy sweep удаляет просроченные записи при следующей установке.
+	srv.idempotentSet("KEY2", "REQ2")
+	srv.idemMu.Lock()
+	n := len(srv.idem)
+	srv.idemMu.Unlock()
+
+	if n != 1 {
+		t.Errorf("idem size = %d, want 1 (expired swept)", n)
+	}
+}
+
+// TestIdempotencyTTLDisabled: TTL <= 0 отключает истечение (BC).
+func TestIdempotencyTTLDisabled(t *testing.T) {
+	srv, _, _ := newTestServer(t)
+	srv.cfg.IdempotencyTTL = 0
+
+	srv.idempotentSet("KEY1", idemReqID)
+	time.Sleep(20 * time.Millisecond)
+
+	if got := srv.idempotentGet("KEY1"); got != idemReqID {
+		t.Errorf("get = %q, want %s (no TTL)", got, idemReqID)
+	}
 }

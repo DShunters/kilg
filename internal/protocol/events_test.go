@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -84,5 +85,126 @@ func TestChatMessagePreservesUnknownFields(t *testing.T) {
 	_ = json.Unmarshal(out, &mm)
 	if _, ok := mm["tool_calls"]; !ok {
 		t.Errorf("tool_calls lost: %s", out)
+	}
+}
+
+// TestMergeToolCallDeltas проверяет склейку streaming tool_calls
+// по index (AUD-05/R4): arguments накапливаются, id/type/name
+// перезаписываются при непустых значениях.
+func TestMergeToolCallDeltas(t *testing.T) {
+	dst := MergeToolCallDeltas(nil, []ToolCall{
+		{
+			Index:    0,
+			ID:       "call_1",
+			Type:     "function",
+			Function: ToolFunction{Name: "get_weather", Arguments: ""},
+		},
+	})
+	dst = MergeToolCallDeltas(dst, []ToolCall{
+		{Index: 0, Function: ToolFunction{Arguments: "{\"ci"}},
+	})
+	dst = MergeToolCallDeltas(dst, []ToolCall{
+		{Index: 0, Function: ToolFunction{Arguments: "ty\": \"MSK\"}"}},
+	})
+	dst = MergeToolCallDeltas(dst, []ToolCall{
+		{Index: 1, ID: "call_2", Function: ToolFunction{Name: "time"}},
+	})
+
+	if len(dst) != 2 {
+		t.Fatalf("tool calls = %d, want 2", len(dst))
+	}
+	if dst[0].Function.Arguments != `{"city": "MSK"}` {
+		t.Errorf("arguments = %q, want merged JSON",
+			dst[0].Function.Arguments)
+	}
+	if dst[0].ID != "call_1" || dst[0].Function.Name != "get_weather" {
+		t.Errorf("first call lost metadata: %+v", dst[0])
+	}
+	if dst[1].ID != "call_2" || dst[1].Function.Name != "time" {
+		t.Errorf("second call lost metadata: %+v", dst[1])
+	}
+}
+
+// reasoningToolCallsIn — вход для round-trip тестов (AUD-15/R9,
+// AUD-05/R4).
+const reasoningToolCallsIn = `{"role":"assistant","content":"hi",
+	"reasoning_content":"thinking",
+	"tool_calls":[{"id":"c1","type":"function",
+	"function":{"name":"f","arguments":"{}"}}],
+	"vendor_field":42}`
+
+// TestChatMessageReasoningToolCallsUnmarshal проверяет разбор
+// типизированных полей reasoning_content/tool_calls.
+func TestChatMessageReasoningToolCallsUnmarshal(t *testing.T) {
+	var m ChatMessage
+
+	if err := json.Unmarshal([]byte(reasoningToolCallsIn), &m); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	if m.ReasoningContent != "thinking" {
+		t.Errorf("reasoning = %q", m.ReasoningContent)
+	}
+	if len(m.ToolCalls) != 1 || m.ToolCalls[0].ID != "c1" {
+		t.Fatalf("tool calls = %+v", m.ToolCalls)
+	}
+	// Контракт «preserve unknown fields»: сырые копии tool_calls и
+	// reasoning_content остаются в Extra; при Marshal приоритет у
+	// типизированных полей (дублирование ключей исключено).
+	if _, ok := m.Extra["tool_calls"]; !ok {
+		t.Error("tool_calls raw copy must stay in Extra")
+	}
+}
+
+// TestChatMessageReasoningToolCallsMarshal проверяет round-trip:
+// поля и неизвестные vendor-поля переживают Marshal.
+func TestChatMessageReasoningToolCallsMarshal(t *testing.T) {
+	var m ChatMessage
+
+	if err := json.Unmarshal([]byte(reasoningToolCallsIn), &m); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	out, err := json.Marshal(m)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	var obj map[string]any
+	if err := json.Unmarshal(out, &obj); err != nil {
+		t.Fatalf("unmarshal out: %v", err)
+	}
+	if obj["reasoning_content"] != "thinking" {
+		t.Errorf("round-trip reasoning = %v", obj["reasoning_content"])
+	}
+	if _, ok := obj["tool_calls"]; !ok {
+		t.Error("round-trip lost tool_calls")
+	}
+	if obj["vendor_field"] == nil {
+		t.Error("round-trip lost unknown vendor field")
+	}
+}
+
+// TestChatResponseToolCallsOmitEmpty гарантирует BC: без tool_calls
+// поле не появляется в JSON (старые клиенты не видят изменений).
+func TestChatResponseToolCallsOmitEmpty(t *testing.T) {
+	resp := ChatResponse{
+		ID:      "x",
+		Object:  "chat.completion",
+		Created: 1,
+		Model:   "m",
+		Choices: []Choice{{Index: 0}},
+	}
+
+	b, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	if strings.Contains(string(b), "tool_calls") {
+		t.Errorf("empty tool_calls must be omitted: %s", b)
+	}
+	if strings.Contains(string(b), "reasoning_content") {
+		t.Errorf("empty reasoning_content must be omitted: %s", b)
 	}
 }

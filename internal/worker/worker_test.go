@@ -799,3 +799,70 @@ func mustMarshal(t *testing.T, v any) []byte {
 
 	return b
 }
+
+// TestWorkerAggregatesToolCalls проверяет агрегацию streaming
+// tool_calls в CompletedPayload (AUD-05/R4): дельты склеиваются
+// по index, arguments накапливаются.
+func TestWorkerAggregatesToolCalls(t *testing.T) {
+	top := testTopics()
+	prod := kafka.NewFakeProducer()
+
+	const tcStart = `{"id":"c1","choices":[{"index":0,
+		"delta":{"tool_calls":[{"index":0,"id":"call_1",
+		"type":"function",
+		"function":{"name":"get_weather","arguments":""}}]}}]}`
+	const tcArgs = `{"id":"c1","choices":[{"index":0,
+		"delta":{"tool_calls":[{"index":0,
+		"function":{"arguments":"{\"city\": \"MSK\"}"}}]}}]}`
+	const tcDone = `{"id":"c1","choices":[{"index":0,
+		"delta":{},"finish_reason":"tool_calls"}]}`
+
+	prov := &fakeProvider{script: []providers.ProviderEvent{
+		rawEvent(tcStart),
+		rawEvent(tcArgs),
+		rawEvent(tcDone),
+		{Type: providers.EventDone},
+	}}
+	w := newTestWorker(t, prod, prov, 2, 3, 0)
+
+	if err := w.process(
+		context.Background(),
+		testRequest("REQ1", "env-model"),
+	); err != nil {
+		t.Fatalf("process: %v", err)
+	}
+
+	events := eventValues(t, prod, top.Events)
+	cp := completedPayloadOf(t, events[len(events)-1])
+
+	if cp.FinishReason != "tool_calls" {
+		t.Errorf("finish_reason = %q, want tool_calls", cp.FinishReason)
+	}
+
+	if len(cp.ToolCalls) != 1 {
+		t.Fatalf("tool_calls = %d, want 1: %+v",
+			len(cp.ToolCalls), cp.ToolCalls)
+	}
+
+	tc := cp.ToolCalls[0]
+
+	if tc.ID != "call_1" {
+		t.Errorf("id = %q, want call_1", tc.ID)
+	}
+	if tc.Function.Name != "get_weather" {
+		t.Errorf("name = %q, want get_weather", tc.Function.Name)
+	}
+	if tc.Function.Arguments != `{"city": "MSK"}` {
+		t.Errorf("arguments = %q, want merged JSON",
+			tc.Function.Arguments)
+	}
+
+	// Raw-чанки при этом сохранены verbatim (PLAN §9).
+	expectEventSequence(t, events, []string{
+		protocol.TypeStarted,
+		protocol.TypeRawSSE,
+		protocol.TypeRawSSE,
+		protocol.TypeRawSSE,
+		protocol.TypeCompleted,
+	})
+}

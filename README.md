@@ -41,6 +41,8 @@ GET    /v1/models/{model}
 
 POST   /v1/chat/completions
 
+POST   /v1/embeddings
+
 GET    /v1/jobs
 GET    /v1/jobs/{id}
 DELETE /v1/jobs/{id}
@@ -138,10 +140,48 @@ llm.events
 POST /v1/chat/completions
 ```
 
-Пример запроса с явным указанием модели:
+Примеры запросов с явным указанием модели:
 
 ```bash
-curl -N -sS http://REDACTED:18080/v1/chat/completions \
+curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer mp123' \
+  -d '{
+    "model": "ollama",
+    "messages": [
+      {
+        "role": "system",
+        "content": "Ты популяный детский писатель."
+      },
+      {
+        "role": "user",
+        "content": "Расскажи историю про программиста и кота"
+      }
+    ]
+  }'
+```
+
+```bash
+curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer mp123' \
+  -d '{
+    "model": "litellm",
+    "messages": [
+      {
+        "role": "system",
+        "content": "Ты популяный детский писатель."
+      },
+      {
+        "role": "user",
+        "content": "Расскажи историю про программиста и кота"
+      }
+    ]
+  }'
+```
+
+```bash
+curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -H 'Authorization: Bearer mp123' \
   -d '{
@@ -237,7 +277,7 @@ export DEFAULT_MODEL=heavy
                  │              │               │
                  │              ▼               ├──    llm.failed
                  │          Gateway             │
-                 │          consumer             └──    llm.dlq
+                 │          consumer            └──    llm.dlq
                  │              │
                  │              ▼
                  │           Dispatcher

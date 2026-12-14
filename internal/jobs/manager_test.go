@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/kafka-llm-gateway/gateway/internal/protocol"
@@ -55,6 +56,108 @@ func TestManagerMonotonicSequence(t *testing.T) {
 	if j.Sequence != 5 {
 		t.Errorf("sequence should stay at max: %d", j.Sequence)
 	}
+}
+
+// TestManagerTerminalStatusProtection проверяет state machine
+// терминальных статусов (AUD-01/C4): поздние события не «откатывают»
+// финальный статус job'а.
+func TestManagerTerminalStatusProtection(t *testing.T) {
+	t.Run("cancelled not overwritten by completed", func(t *testing.T) {
+		m := NewManager(NewMemoryStore())
+		m.Ensure("REQ", "heavy", "model")
+		m.Apply(mustEvent("REQ", 1, protocol.TypeStarted))
+		m.Apply(mustEvent("REQ", 2, protocol.TypeCancelled))
+
+		ev := mustEvent("REQ", 3, protocol.TypeCompleted)
+		ev.Payload = mustJSON(t, protocol.CompletedPayload{
+			Content: "late answer",
+		})
+		m.Apply(ev)
+
+		j, _ := m.Store().Get("REQ")
+		if j.Status != protocol.StatusCancelled {
+			t.Errorf("status = %q, want cancelled", j.Status)
+		}
+		if j.Content != "" {
+			t.Errorf("content = %q, want empty (event must not apply)",
+				j.Content)
+		}
+		// Метаданные обновляются даже при заблокированном переходе.
+		if j.Sequence != 3 {
+			t.Errorf("sequence = %d, want 3", j.Sequence)
+		}
+	})
+
+	t.Run("completed not overwritten by started", func(t *testing.T) {
+		m := NewManager(NewMemoryStore())
+		m.Ensure("REQ", "heavy", "model")
+		m.Apply(mustEvent("REQ", 1, protocol.TypeStarted))
+		m.Apply(mustEvent("REQ", 2, protocol.TypeCompleted))
+		m.Apply(mustEvent("REQ", 3, protocol.TypeStarted))
+
+		j, _ := m.Store().Get("REQ")
+		if j.Status != protocol.StatusCompleted {
+			t.Errorf("status = %q, want completed", j.Status)
+		}
+	})
+
+	t.Run("completed not overwritten by failed", func(t *testing.T) {
+		m := NewManager(NewMemoryStore())
+		m.Ensure("REQ", "heavy", "model")
+		m.Apply(mustEvent("REQ", 1, protocol.TypeStarted))
+		m.Apply(mustEvent("REQ", 2, protocol.TypeCompleted))
+		m.Apply(mustEvent("REQ", 3, protocol.TypeFailed))
+
+		j, _ := m.Store().Get("REQ")
+		if j.Status != protocol.StatusCompleted {
+			t.Errorf("status = %q, want completed", j.Status)
+		}
+	})
+
+	t.Run("failed CAN be overwritten by completed (retry)", func(t *testing.T) {
+		m := NewManager(NewMemoryStore())
+		m.Ensure("REQ", "heavy", "model")
+		m.Apply(mustEvent("REQ", 1, protocol.TypeStarted))
+		m.Apply(mustEvent("REQ", 2, protocol.TypeFailed))
+
+		ev := mustEvent("REQ", 3, protocol.TypeCompleted)
+		ev.Payload = mustJSON(t, protocol.CompletedPayload{
+			Content: "after retry",
+		})
+		m.Apply(ev)
+
+		j, _ := m.Store().Get("REQ")
+		if j.Status != protocol.StatusCompleted {
+			t.Errorf("status = %q, want completed", j.Status)
+		}
+		if j.Content != "after retry" {
+			t.Errorf("content = %q, want 'after retry'", j.Content)
+		}
+	})
+
+	t.Run("queued/started after completed ignored", func(t *testing.T) {
+		m := NewManager(NewMemoryStore())
+		m.Ensure("REQ", "heavy", "model")
+		m.Apply(mustEvent("REQ", 1, protocol.TypeStarted))
+		m.Apply(mustEvent("REQ", 2, protocol.TypeCompleted))
+		m.Apply(mustEvent("REQ", 3, protocol.TypeQueued))
+
+		j, _ := m.Store().Get("REQ")
+		if j.Status != protocol.StatusCompleted {
+			t.Errorf("status = %q, want completed", j.Status)
+		}
+	})
+}
+
+func mustJSON(t *testing.T, v any) json.RawMessage {
+	t.Helper()
+
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	return b
 }
 
 func mustEvent(id string, seq uint64, typ string) protocol.Event {

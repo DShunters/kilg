@@ -46,12 +46,7 @@ import (
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	var req protocol.ChatRequest
 
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSONError(
-			w,
-			http.StatusBadRequest,
-			"invalid JSON body: "+err.Error(),
-		)
+	if !s.decodeRequestBody(w, r, &req) {
 		return
 	}
 
@@ -1171,13 +1166,25 @@ func itoa(v uint64) string {
 	return string(b[i:])
 }
 
+// idempotentGet возвращает request ID для Idempotency-Key.
+//
+// Просроченная запись (TTL, AUD-09) считается отсутствующей.
 func (s *Server) idempotentGet(key string) string {
 	s.idemMu.Lock()
 	defer s.idemMu.Unlock()
 
-	return s.idem[key]
+	e, ok := s.idem[key]
+
+	if !ok || e.expired(time.Now()) {
+		return ""
+	}
+
+	return e.requestID
 }
 
+// idempotentSet сохраняет соответствие key -> request ID c TTL
+// (AUD-09). Просроченные записи удаляются по ходу (lazy sweep) —
+// карта не растёт неограниченно.
 func (s *Server) idempotentSet(
 	key string,
 	id string,
@@ -1185,5 +1192,19 @@ func (s *Server) idempotentSet(
 	s.idemMu.Lock()
 	defer s.idemMu.Unlock()
 
-	s.idem[key] = id
+	now := time.Now()
+
+	var expiresAt time.Time
+
+	if s.cfg.IdempotencyTTL > 0 {
+		expiresAt = now.Add(s.cfg.IdempotencyTTL)
+	}
+
+	for k, e := range s.idem {
+		if e.expired(now) {
+			delete(s.idem, k)
+		}
+	}
+
+	s.idem[key] = idemEntry{requestID: id, expiresAt: expiresAt}
 }

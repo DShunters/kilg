@@ -33,10 +33,12 @@ type SwaggerChatRequest struct {
 // ChatMessage is an OpenAI-compatible chat message. Extra provider-specific
 // fields are preserved via Extra.
 type ChatMessage struct {
-	Role    string                     `json:"role"`
-	Content json.RawMessage            `json:"content,omitempty"`
-	Name    string                     `json:"name,omitempty"`
-	Extra   map[string]json.RawMessage `json:"-"`
+	Role             string                     `json:"role"`
+	Content          json.RawMessage            `json:"content,omitempty"`
+	Name             string                     `json:"name,omitempty"`
+	ReasoningContent string                     `json:"reasoning_content,omitempty"`
+	ToolCalls        []ToolCall                 `json:"tool_calls,omitempty"`
+	Extra            map[string]json.RawMessage `json:"-"`
 }
 
 // UnmarshalJSON preserves unknown fields.
@@ -168,6 +170,59 @@ type Choice struct {
 	FinishReason *string     `json:"finish_reason"`
 }
 
+// ToolCall is one tool/function call returned by the model.
+//
+// Index используется только для склейки streaming-дельт по OpenAI-спеке;
+// в non-streaming ответе он опускается (omitempty).
+type ToolCall struct {
+	Index    int          `json:"index,omitempty"`
+	ID       string       `json:"id,omitempty"`
+	Type     string       `json:"type,omitempty"`
+	Function ToolFunction `json:"function"`
+}
+
+// ToolFunction carries the name and raw JSON arguments of a tool call.
+type ToolFunction struct {
+	Name      string `json:"name,omitempty"`
+	Arguments string `json:"arguments,omitempty"`
+}
+
+// MergeToolCallDeltas merges streaming tool call deltas into dst by
+// index: id/type/name overwrite when non-empty, arguments accumulate.
+//
+// Дельты без поля index (non-streaming объект) не склеиваются —
+// используйте прямое присваивание.
+func MergeToolCallDeltas(dst []ToolCall, src []ToolCall) []ToolCall {
+	for _, s := range src {
+		merged := false
+
+		for i := range dst {
+			if dst[i].Index != s.Index {
+				continue
+			}
+
+			if s.ID != "" {
+				dst[i].ID = s.ID
+			}
+			if s.Type != "" {
+				dst[i].Type = s.Type
+			}
+			if s.Function.Name != "" {
+				dst[i].Function.Name = s.Function.Name
+			}
+			dst[i].Function.Arguments += s.Function.Arguments
+			merged = true
+			break
+		}
+
+		if !merged {
+			dst = append(dst, s)
+		}
+	}
+
+	return dst
+}
+
 // Usage reports token accounting.
 type Usage struct {
 	PromptTokens     int `json:"prompt_tokens"`
@@ -221,6 +276,7 @@ type JobInfo struct {
 	// Итоговый результат (async mode): заполняется после completed.
 	Content     string          `json:"content,omitempty"`
 	Reasoning   string          `json:"reasoning,omitempty"`
+	ToolCalls   []ToolCall      `json:"tool_calls,omitempty"`
 	Usage       json.RawMessage `json:"usage,omitempty"`
 	ReasoningOK bool            `json:"reasoning_available"`
 }

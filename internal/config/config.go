@@ -3,6 +3,8 @@
 package config
 
 import (
+	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -56,9 +58,11 @@ type Config struct {
 	OllamaTimeout    time.Duration
 
 	// Misc
-	ContextWindow int
-	BufferSize    int // per-request in-memory SSE buffer
-	LogLevel      string
+	ContextWindow   int
+	BufferSize      int // per-request in-memory SSE buffer
+	LogLevel        string
+	MaxRequestBytes int64         // лимит тела HTTP-запроса (AUD-06/H3)
+	IdempotencyTTL  time.Duration // время жизни Idempotency-Key (AUD-09)
 }
 
 // Default returns a Config populated with defaults.
@@ -98,9 +102,11 @@ func Default() Config {
 		OllamaEmbedModel: "nomic-embed-text:latest",
 		OllamaTimeout:    5 * time.Minute,
 
-		ContextWindow: 8192,
-		BufferSize:    1024,
-		LogLevel:      "info",
+		ContextWindow:   8192,
+		BufferSize:      1024,
+		LogLevel:        "info",
+		MaxRequestBytes: 10 << 20, // 10 MiB
+		IdempotencyTTL:  24 * time.Hour,
 	}
 }
 
@@ -134,7 +140,9 @@ func Load() Config {
 
 	c.HeavyBaseURL = getEnv("OPENAI_BASE_URL", c.HeavyBaseURL)
 	c.HeavyModel = getEnv("OPENAI_MODEL", c.HeavyModel)
-	c.HeavyAPIKey = getEnv("OPENAI_KEY", "REDACTED")
+	// Пустой ключ означает «без Authorization-заголовка»: клиенты
+	// provider'ов проверяют APIKey != "" (AUD-17).
+	c.HeavyAPIKey = getEnv("OPENAI_KEY", "")
 	c.HeavyTimeout = getDuration("HEAVY_LLM_TIMEOUT", c.HeavyTimeout)
 	c.HeavyIdle = getDuration("HEAVY_LLM_IDLE_TIMEOUT", c.HeavyIdle)
 	c.HeavyWorkers = getInt("HEAVY_WORKERS", c.HeavyWorkers)
@@ -155,6 +163,8 @@ func Load() Config {
 	c.ContextWindow = getInt("CONTEXT_WINDOW", c.ContextWindow)
 	c.BufferSize = getInt("SSE_BUFFER_SIZE", c.BufferSize)
 	c.LogLevel = getEnv("LOG_LEVEL", c.LogLevel)
+	c.MaxRequestBytes = getBytes("MAX_REQUEST_BYTES", c.MaxRequestBytes)
+	c.IdempotencyTTL = getDuration("IDEMPOTENCY_TTL", c.IdempotencyTTL)
 	return c
 }
 
@@ -167,6 +177,7 @@ func getEnv(key, def string) string {
 
 func splitList(s string) []string {
 	var out []string
+
 	for _, p := range strings.Split(s, ",") {
 		if p = strings.TrimSpace(p); p != "" {
 			out = append(out, p)
@@ -177,27 +188,65 @@ func splitList(s string) []string {
 
 func getInt(key string, def int) int {
 	if v, ok := os.LookupEnv(key); ok {
-		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err == nil {
 			return n
 		}
+		warnBadEnv(key, v, err)
 	}
 	return def
 }
 
 func getBool(key string, def bool) bool {
 	if v, ok := os.LookupEnv(key); ok {
-		if b, err := strconv.ParseBool(strings.TrimSpace(v)); err == nil {
+		b, err := strconv.ParseBool(strings.TrimSpace(v))
+		if err == nil {
 			return b
 		}
+		warnBadEnv(key, v, err)
 	}
 	return def
 }
 
 func getDuration(key string, def time.Duration) time.Duration {
 	if v, ok := os.LookupEnv(key); ok {
-		if d, err := time.ParseDuration(strings.TrimSpace(v)); err == nil {
+		d, err := time.ParseDuration(strings.TrimSpace(v))
+		if err == nil {
 			return d
 		}
+		warnBadEnv(key, v, err)
 	}
 	return def
+}
+
+// getBytes читает байтовый лимит (AUD-06). Отрицательные и нулевые
+// значения трактуются как «лимит не задан» и заменяются дефолтом.
+func getBytes(key string, def int64) int64 {
+	if v, ok := os.LookupEnv(key); ok {
+		n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+		if err != nil {
+			warnBadEnv(key, v, err)
+			return def
+		}
+		if n <= 0 {
+			warnBadEnv(key, v, fmt.Errorf("must be positive"))
+			return def
+		}
+		return n
+	}
+	return def
+}
+
+// warnBadEnv сообщает о некорректном значении env-переменной.
+//
+// До инициализации slog в main конфигурация используется на самой
+// ранней стадии, поэтому предупреждение уходит в slog.Default()
+// (stderr) — значение не «проглатывается» молча (AUD-18).
+func warnBadEnv(key, value string, err error) {
+	slog.Warn(
+		"config: invalid environment value, using default",
+		"env", key,
+		"value", value,
+		"error", err.Error(),
+	)
 }

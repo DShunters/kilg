@@ -33,12 +33,25 @@ type Server struct {
 	// Direct providers for non-async routes.
 	providers map[string]providers.Provider
 
-	// Idempotency key -> request id.
+	// Idempotency key -> request id (с TTL, AUD-09).
 	idemMu sync.Mutex
-	idem   map[string]string
+	idem   map[string]idemEntry
 
 	// metricsHandler serves /metrics (Prometheus).
 	metricsHandler http.Handler
+}
+
+// idemEntry — запись идемпотентности с временем истечения (AUD-09).
+//
+// expiresAt нулевой означает «без истечения» (TTL <= 0).
+type idemEntry struct {
+	requestID string
+	expiresAt time.Time
+}
+
+// expired сообщает, что запись устарела.
+func (e idemEntry) expired(now time.Time) bool {
+	return !e.expiresAt.IsZero() && now.After(e.expiresAt)
 }
 
 // NewServer builds the gateway server.
@@ -65,7 +78,7 @@ func NewServer(
 		metrics:   metrics,
 		log:       log,
 		providers: provs,
-		idem:      map[string]string{},
+		idem:      map[string]idemEntry{},
 	}
 }
 
@@ -149,13 +162,29 @@ func withAuth(cfg config.Config, next http.Handler) http.Handler {
 			return
 		}
 		auth := r.Header.Get("Authorization")
-		token := strings.TrimPrefix(auth, "Bearer ")
+		token := bearerToken(auth)
 		if _, ok := allowed[token]; !ok {
 			writeJSONError(w, http.StatusUnauthorized, "invalid api key")
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// bearerToken извлекает токен из заголовка Authorization.
+//
+// Схема регистронезависима (RFC 7235): «bearer x» эквивалентно
+// «Bearer x» (AUD-16). Если схемы нет — заголовок целиком трактуется
+// как токен (прежнее поведение, BC).
+func bearerToken(auth string) string {
+	const scheme = "Bearer "
+
+	if len(auth) > len(scheme) &&
+		strings.EqualFold(auth[:len(scheme)], scheme) {
+		return auth[len(scheme):]
+	}
+
+	return auth
 }
 
 func isPublicEndpoint(path string) bool {
