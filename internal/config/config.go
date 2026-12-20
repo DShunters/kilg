@@ -40,6 +40,10 @@ type Config struct {
 	// MaxRequestBytes: vision-запросы с base64-картинками могут
 	// быть в несколько мегабайт (AUD-29).
 	KafkaMaxMessageBytes int64
+	// KafkaRequestTimeout — таймауты запросов producer/consumer к broker
+	// (AUD-32); дефолта 30с не хватает на запись больших видео-
+	// сообщений (45 МБ > 1.5 МБ/с uplink).
+	KafkaRequestTimeout time.Duration
 
 	// Kafka TLS (AUD-25).
 	KafkaTLS           bool   // включить TLS к брокерам
@@ -104,6 +108,7 @@ func Default() Config {
 		KafkaAddressRewrite: "",
 
 		KafkaMaxMessageBytes: 10 << 20, // 10 MiB, как MaxRequestBytes
+		KafkaRequestTimeout:  30 * time.Second,
 
 		HeavyBaseURL:   "https://deep.llm.net/v1",
 		HeavyModel:     "HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF:Q6_K_P",
@@ -163,6 +168,7 @@ func Load() Config {
 	c.KafkaConsumerStart = getEnv("KAFKA_CONSUMER_START", c.KafkaConsumerStart)
 	c.KafkaAddressRewrite = getEnv("KAFKA_ADDRESS_REWRITE", c.KafkaAddressRewrite)
 	c.KafkaMaxMessageBytes = getBytes("KAFKA_MAX_MESSAGE_BYTES", c.KafkaMaxMessageBytes)
+	c.KafkaRequestTimeout = getDuration("KAFKA_REQUEST_TIMEOUT", c.KafkaRequestTimeout)
 	c.KafkaTLS = getBool("KAFKA_TLS", c.KafkaTLS)
 	c.KafkaTLSInsecure = getBool("KAFKA_TLS_INSECURE", c.KafkaTLSInsecure)
 	c.KafkaTLSCAFile = getEnv("KAFKA_TLS_CA_FILE", c.KafkaTLSCAFile)

@@ -308,3 +308,30 @@ func TestLoadVideoLimit(t *testing.T) {
 			cfg.VideoDirectMaxSeconds)
 	}
 }
+
+func TestLoadKafkaRequestTimeout(t *testing.T) {
+	// AUD-32: дефолт 30 секунд (BC).
+	if cfg := Default(); cfg.KafkaRequestTimeout != 30*time.Second {
+		t.Errorf("default KafkaRequestTimeout = %v, want 30s",
+			cfg.KafkaRequestTimeout)
+	}
+
+	old := os.Getenv("KAFKA_REQUEST_TIMEOUT")
+
+	defer os.Setenv("KAFKA_REQUEST_TIMEOUT", old)
+
+	os.Setenv("KAFKA_REQUEST_TIMEOUT", "300s")
+
+	if cfg := Load(); cfg.KafkaRequestTimeout != 300*time.Second {
+		t.Errorf("KafkaRequestTimeout = %v, want 300s",
+			cfg.KafkaRequestTimeout)
+	}
+
+	// Некорректное значение -> дефолт.
+	os.Setenv("KAFKA_REQUEST_TIMEOUT", "abc")
+
+	if cfg := Load(); cfg.KafkaRequestTimeout != 30*time.Second {
+		t.Errorf("KafkaRequestTimeout = %v, want default 30s",
+			cfg.KafkaRequestTimeout)
+	}
+}

@@ -17,10 +17,11 @@ type Reader interface {
 // ReplayReader reads a topic from the beginning and yields records matching
 // a key. It is used to serve replay (Last-Event-ID) and job state recovery.
 type ReplayReader struct {
-	brokers []string
-	topic   string
-	rewrite string
-	tls     TLSConfig
+	brokers        []string
+	topic          string
+	rewrite        string
+	tls            TLSConfig
+	requestTimeout time.Duration
 }
 
 // NewReplayReader builds a replay reader.
@@ -36,11 +37,24 @@ func (r *ReplayReader) SetRewrite(spec string) { r.rewrite = spec }
 // Вызывается до ReadAll; zero-value отключает TLS (BC).
 func (r *ReplayReader) SetTLS(tlsCfg TLSConfig) { r.tls = tlsCfg }
 
+// SetRequestTimeout задаёт таймауты запросов к broker (AUD-32).
+//
+// Вызывается до ReadAll; zero-value оставляет дефолт sarama (BC).
+func (r *ReplayReader) SetRequestTimeout(d time.Duration) {
+	r.requestTimeout = d
+}
+
 // ReadAll reads all records for the key from the start of the topic.
 // It returns when the current end offset is reached.
 func (r *ReplayReader) ReadAll(ctx context.Context, key string) ([]Record, error) {
 	cfg := sarama.NewConfig()
 	cfg.Version = sarama.V2_4_0_0
+
+	if r.requestTimeout > 0 {
+		cfg.Net.ReadTimeout = r.requestTimeout
+		cfg.Net.WriteTimeout = r.requestTimeout
+	}
+
 	applyRewrite(cfg, r.rewrite)
 
 	if err := r.tls.apply(cfg); err != nil {

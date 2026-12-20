@@ -147,7 +147,7 @@ func TestTLSConfigValidCAFile(t *testing.T) {
 // (AUD-29, regression: 2 MiB vision-запрос не должен отваливаться).
 func TestProducerSaramaConfigMaxMessageBytes(t *testing.T) {
 	// 0 — дефолт sarama (BC).
-	cfg, err := producerSaramaConfig("", TLSConfig{}, 0)
+	cfg, err := producerSaramaConfig("", TLSConfig{}, 0, 0)
 	if err != nil {
 		t.Fatalf("config: %v", err)
 	}
@@ -157,7 +157,7 @@ func TestProducerSaramaConfigMaxMessageBytes(t *testing.T) {
 	}
 
 	// Явный лимит применяется.
-	cfg, err = producerSaramaConfig("", TLSConfig{}, 10<<20)
+	cfg, err = producerSaramaConfig("", TLSConfig{}, 10<<20, 0)
 	if err != nil {
 		t.Fatalf("config: %v", err)
 	}
@@ -172,6 +172,7 @@ func TestProducerSaramaConfigTLS(t *testing.T) {
 	cfg, err := producerSaramaConfig(
 		"",
 		TLSConfig{Enabled: true, ServerName: testServerName},
+		0,
 		0,
 	)
 	if err != nil {
@@ -190,6 +191,7 @@ func TestProducerSaramaConfigTLSError(t *testing.T) {
 	_, err := producerSaramaConfig(
 		"",
 		TLSConfig{Enabled: true, CAFile: "/no/such/ca.pem"},
+		0,
 		0,
 	)
 	if err == nil {
@@ -219,5 +221,39 @@ func TestNeedsMaxBytesUpdate(t *testing.T) {
 			t.Errorf("needsMaxBytesUpdate(%q, %d) = %v, want %v",
 				c.current, target, got, c.want)
 		}
+	}
+}
+
+// TestProducerSaramaConfigRequestTimeout проверяет применение
+// настраиваемого таймаута запросов к broker (AUD-32).
+func TestProducerSaramaConfigRequestTimeout(t *testing.T) {
+	// 0 — дефолт 30с (BC).
+	cfg, err := producerSaramaConfig("", TLSConfig{}, 0, 0)
+	if err != nil {
+		t.Fatalf("config: %v", err)
+	}
+	if cfg.Producer.Timeout != 30*time.Second {
+		t.Errorf("Producer.Timeout = %v, want 30s default",
+			cfg.Producer.Timeout)
+	}
+	if cfg.Net.WriteTimeout != 30*time.Second {
+		t.Errorf("Net.WriteTimeout = %v, want 30s default",
+			cfg.Net.WriteTimeout)
+	}
+
+	// Явный таймаут применяется ко всем трём параметрам.
+	cfg, err = producerSaramaConfig("", TLSConfig{}, 0, 5*time.Minute)
+	if err != nil {
+		t.Fatalf("config: %v", err)
+	}
+	if cfg.Producer.Timeout != 5*time.Minute {
+		t.Errorf("Producer.Timeout = %v, want 5m", cfg.Producer.Timeout)
+	}
+	if cfg.Net.ReadTimeout != 5*time.Minute {
+		t.Errorf("Net.ReadTimeout = %v, want 5m", cfg.Net.ReadTimeout)
+	}
+	if cfg.Net.WriteTimeout != 5*time.Minute {
+		t.Errorf("Net.WriteTimeout = %v, want 5m",
+			cfg.Net.WriteTimeout)
 	}
 }

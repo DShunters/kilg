@@ -58,6 +58,7 @@ func main() {
 			Rewrite:         cfg.KafkaAddressRewrite,
 			TLS:             kafkaTLS(cfg),
 			MaxMessageBytes: cfg.KafkaMaxMessageBytes,
+			RequestTimeout:  cfg.KafkaRequestTimeout,
 		},
 	)
 	if err != nil {
@@ -85,6 +86,7 @@ func main() {
 	replay := kafka.NewReplayReader(cfg.KafkaBrokers, cfg.KafkaEventsTopic)
 	replay.SetRewrite(cfg.KafkaAddressRewrite)
 	replay.SetTLS(kafkaTLS(cfg))
+	replay.SetRequestTimeout(cfg.KafkaRequestTimeout)
 	rt := router.New(cfg)
 
 	provs := map[string]providers.Provider{
@@ -109,6 +111,7 @@ func main() {
 	eventConsumer.SetRewrite(cfg.KafkaAddressRewrite)
 	eventConsumer.SetTLS(kafkaTLS(cfg))
 	eventConsumer.SetMaxMessageBytes(cfg.KafkaMaxMessageBytes)
+	eventConsumer.SetRequestTimeout(cfg.KafkaRequestTimeout)
 	consumerDone := make(chan error, 1)
 	go func() { consumerDone <- srv.RunEventConsumer(ctx, eventConsumer) }()
 

@@ -36,6 +36,7 @@ func main() {
 			Rewrite:         cfg.KafkaAddressRewrite,
 			TLS:             kafkaTLS(cfg),
 			MaxMessageBytes: cfg.KafkaMaxMessageBytes,
+			RequestTimeout:  cfg.KafkaRequestTimeout,
 		},
 	)
 	if err != nil {
@@ -137,6 +138,7 @@ func main() {
 	)
 	consumer.SetTLS(kafkaTLS(cfg))
 	consumer.SetMaxMessageBytes(cfg.KafkaMaxMessageBytes)
+	consumer.SetRequestTimeout(cfg.KafkaRequestTimeout)
 
 	go func() {
 		log.Info(

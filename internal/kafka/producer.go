@@ -117,6 +117,10 @@ func NewProducerWithTLS(
 	})
 }
 
+// defaultRequestTimeout — значение по умолчанию для
+// producer/consumer-запросов к broker (AUD-32).
+const defaultRequestTimeout = 30 * time.Second
+
 // ProducerOptions describes durable producer construction (AUD-29).
 type ProducerOptions struct {
 	// Rewrite is the advertised-address rewrite spec.
@@ -127,6 +131,10 @@ type ProducerOptions struct {
 	// limit; 0 keeps the sarama default. Vision requests with
 	// base64 images may need several MiB.
 	MaxMessageBytes int64
+	// RequestTimeout ограничивает producer/consumer-запросы к
+	// broker (AUD-32); 0 keeps the 30s default. Большие видео-
+	// сообщения (десятки МБ) требуют большего таймаута записи.
+	RequestTimeout time.Duration
 }
 
 // NewProducerWithOptions builds a durable async producer from the
@@ -135,7 +143,12 @@ func NewProducerWithOptions(
 	brokers []string,
 	o ProducerOptions,
 ) (*Producer, error) {
-	cfg, err := producerSaramaConfig(o.Rewrite, o.TLS, o.MaxMessageBytes)
+	cfg, err := producerSaramaConfig(
+		o.Rewrite,
+		o.TLS,
+		o.MaxMessageBytes,
+		o.RequestTimeout,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +169,11 @@ func producerSaramaConfig(
 	rewrite string,
 	tlsCfg TLSConfig,
 	maxMessageBytes int64,
+	requestTimeout time.Duration,
 ) (*sarama.Config, error) {
+	if requestTimeout <= 0 {
+		requestTimeout = defaultRequestTimeout
+	}
 	cfg := sarama.NewConfig()
 
 	// В текущем проекте Kafka используется с API уровня 2.4.
@@ -179,14 +196,14 @@ func producerSaramaConfig(
 	// Idempotent producer защищает от части producer-side duplicates.
 	cfg.Producer.Idempotent = true
 
-	cfg.Producer.Timeout = 30 * time.Second
+	cfg.Producer.Timeout = requestTimeout
 
 	// Обязательное условие Sarama для idempotent producer.
 	cfg.Net.MaxOpenRequests = 1
 
 	cfg.Net.DialTimeout = 10 * time.Second
-	cfg.Net.ReadTimeout = 30 * time.Second
-	cfg.Net.WriteTimeout = 30 * time.Second
+	cfg.Net.ReadTimeout = requestTimeout
+	cfg.Net.WriteTimeout = requestTimeout
 
 	// Vision-запросы с base64-картинками могут превышать дефолтный
 	// лимит sarama в 1 MiB (AUD-29).
@@ -265,6 +282,8 @@ type Consumer struct {
 	rewrite         string
 	tls             TLSConfig
 	maxMessageBytes int64
+	// requestTimeout ограничивает запросы consumer к broker (AUD-32).
+	requestTimeout time.Duration
 	log             *slog.Logger
 }
 
@@ -308,6 +327,12 @@ func (c *Consumer) SetTLS(tlsCfg TLSConfig) {
 // consumed. Values <= 0 keep the sarama default (BC).
 func (c *Consumer) SetMaxMessageBytes(n int64) {
 	c.maxMessageBytes = n
+}
+
+// SetRequestTimeout задаёт таймауты запросов consumer к broker
+// (AUD-32). 0 — дефолт 30с.
+func (c *Consumer) SetRequestTimeout(d time.Duration) {
+	c.requestTimeout = d
 }
 
 // setFetchLimits applies the consumer fetch size limits when n > 0.
@@ -403,6 +428,11 @@ func (c *Consumer) Consume(
 	// Для текущего MVP LLM отвечает быстро, поэтому стандартного
 	// значения достаточно.
 	cfg.Consumer.Group.Rebalance.Timeout = 60 * time.Second
+
+	if c.requestTimeout > 0 {
+		cfg.Net.ReadTimeout = c.requestTimeout
+		cfg.Net.WriteTimeout = c.requestTimeout
+	}
 
 	setFetchLimits(cfg, c.maxMessageBytes)
 
