@@ -82,33 +82,50 @@ WebM (EBML `Info/Duration`). Формат части — канонически�
 {"type":"video_url","video_url":{"url":"data:video/mp4;base64,...."}}
 ```
 
-Пример: короткое видео (≤30с) — direct-путь LiteLLM:
+Быстрый способ — готовый скрипт `scripts/video-request.sh`
+(собирает тело запроса в файл и отправляет `curl -d @file`,
+поэтому размер видео не ограничен лимитом аргументов shell):
 
 ```bash
-VID=$(base64 -b 0 -i video.mp4)
+# <видео> [промпт] [модель] [max_tokens]
+scripts/video-request.sh video.mp4 "Опиши видео" litellm 800
+```
+
+Переменные окружения скрипта: `KILG_URL` (дефолт
+`http://127.0.0.1:18080/v1/chat/completions`), `KILG_KEY`
+(дефолт `mp123`; пустая строка — без Authorization).
+
+Ручной способ (эквивалент, для больших файлов обязательно
+через `-d @file` — inline-подстановка base64 в `-d '...'`
+ломается об «argument list too long» на видео больше ~0.5 МБ):
+
+```bash
+python3 -c '
+import base64, json
+b64 = base64.b64encode(open("video.mp4", "rb").read()).decode()
+print(json.dumps({"model": "litellm", "max_tokens": 800, "stream": False,
+  "messages": [{"role": "user", "content": [
+    {"type": "text", "text": "Опиши видео"},
+    {"type": "video_url", "video_url": {"url": "data:video/mp4;base64," + b64}}]}]}))
+' > /tmp/req.json
 curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -H 'Authorization: Bearer mp123' \
-  -d '{"model":"litellm","messages":[{"role":"user","content":[
-    {"type":"text","text":"Опиши видео"},
-    {"type":"video_url","video_url":{"url":"data:video/mp4;base64,'"$VID"'"}}]}],
-    "max_tokens":500,"stream":false}'
+  -d @/tmp/req.json
 ```
 
-Пример: длинное видео (>30с) — автоматически Heavy через Kafka
-(та же команда; gateway залогирует `routing to heavy by video
-duration`):
+Маршрутизация в обоих случаях одинаковая: видео ≤30с +
+`model:litellm` → direct-путь LiteLLM; >30с или неизвестная
+длительность → автоматически Heavy через Kafka (gateway
+залогирует `routing to heavy by video duration`).
 
-```bash
-LONGVID=$(base64 -b 0 -i long_video.mp4)
-curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
-  -H 'Content-Type: application/json' \
-  -H 'Authorization: Bearer mp123' \
-  -d '{"model":"litellm","messages":[{"role":"user","content":[
-    {"type":"text","text":"Опиши длинное видео"},
-    {"type":"video_url","video_url":{"url":"data:video/mp4;base64,'"$LONGVID"'"}}]}],
-    "max_tokens":800,"stream":false}'
-```
+Ограничение размера: тело запроса > 10 MiB (дефолт
+`MAX_REQUEST_BYTES`) — 413, а для heavy-маршрута сообщение
+Kafka ещё обязано проходить `KAFKA_MAX_MESSAGE_BYTES`
+(дефолт 10 MiB; топичный `max.message.bytes` поднимается
+автоматически при старте). Для больших видео поднимите обе
+переменные в `.env`, например до 50 MiB, и перезапустите
+`make start`.
 
 Пример: картинка (аналогично, часть `image_url`):
 
