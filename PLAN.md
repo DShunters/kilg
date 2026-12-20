@@ -3394,3 +3394,54 @@ durable streaming
       -d '{"model":"heavy","stream":true,"messages":[{"role":"user","content":[
         {"type":"text","text":"Что происходит на видео?"},
         {"type":"video_url","video_url":{"url":"data:video/mp4;base64,'"$VID"'"}}]}]}'
+
+### AUD-32 (HIGH). Таймауты Kafka-запросов для больших сообщений — ✅ ВЫПОЛНЕНО (2026-12-21)
+
+* Симптом (2026-12-21): видео 35 МБ (45 МБ base64) +
+  `model:heavy` → через ~5 мин 17с `503 failed to enqueue:
+  kafka publish llm.requests: write tcp ... i/o timeout`.
+* Диагностика: `Net.WriteTimeout = Net.ReadTimeout =
+  Producer.Timeout = 30с` (producer.go); каждая попытка записи
+  45 МБ по TLS не укладывается в 30с (uplink до
+  kafka.sytes.ru < 1.5 МБ/с), `Producer.Retry.Max = 10` →
+  10 × 30с + backoff ≈ 317с — ровно наблюдаемое время.
+  Прямое доказательство: 18 МБ сообщение проходит, 45 МБ — нет.
+* Исправление: `KAFKA_REQUEST_TIMEOUT` (дефолт 30с, BC) →
+  `Producer.Timeout` + `Net.ReadTimeout/WriteTimeout`
+  (producer); `SetRequestTimeout` у Consumer и ReplayReader
+  (fetch-чтение больших сообщений); проводка в cmd gateway/worker.
+* Тесты: config (дефолт/env/битое значение), producerSaramaConfig
+  (0 → 30с BC; явный таймаут → все три параметра).
+* Живая проверка: 45 МБ тело + heavy → enqueue успешен, ответ
+  heavy получен за 3м37с (KAFKA_REQUEST_TIMEOUT=300s в .env).
+* commit 9feadfd.
+
+### AUD-33 (MEDIUM). Go-клиент video-запросов + таймаут LiteLLM — ✅ ВЫПОЛНЕНО (2026-12-21)
+
+* Симптом: tiger.mp4 (33.5 МБ) + `model:litellm` →
+  `502 provider request: ... context deadline exceeded`.
+* Диагностика: litellm (10.0.2.253:8090) жив (текст 0.8с);
+  13 МБ видео обрабатывает за 43с; у пользователя стоял
+  `LITELLM_TIMEOUT=1m` — для 45 МБ тела (пропорционально
+  ~2-4 мин) не хватало. Сам скрипт video-request.sh не при чём:
+  ошибка 502 — от gateway, тело (46.8 МБ) он принял и отправил.
+* Исправление/решения:
+  - `LITELLM_TIMEOUT=10m` в .env go-kilg (живая проверка:
+    13 МБ direct через gateway — 1м27с, успех);
+  - новый переиспользуемый пакет `internal/videoask`
+    (`Run(ctx, Options, stdout, stderr)` с context.Context,
+    стриминг SSE: content-дельты в stdout, reasoning на stderr
+    при `-show-reasoning`, битые чанки не роняют стрим) +
+    `cmd/videoask` (флаги: -video/-prompt/-model/-max-tokens/
+    -stream/-show-reasoning/-url/-key/-timeout);
+  - `scripts/video-request.sh` помечен LEGACY (сохранён);
+  - README: раздел «CLI для видео-запросов» + ограничения
+    размера (MAX_REQUEST_BYTES / KAFKA_MAX_MESSAGE_BYTES /
+    KAFKA_REQUEST_TIMEOUT).
+* Тесты: internal/videoask — 9 (тело запроса, парсер чанков,
+  plain/stream/show-reasoning/429/timeout/пустой путь).
+  Живые прогоны: non-stream (1м33с) и stream+reasoning (1м27с)
+  через gateway на litellm — оба успешны.
+* Ответ на вопрос владельца (стриминг vs пакет): сделано и то,
+  и другое — Run принимает context.Context (встраивание/тесты),
+  CLI поддерживает -stream с live-выводом.

@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
-# video-request.sh — отправить видео-запрос в KILG gateway.
+# video-request.sh — ОТСЛОЖЕННЫЙ (LEGACY, AUD-33) вариант
+# отправки видео-запросов в KILG gateway.
+#
+# Основная утилита теперь — Go-клиент:
+#
+#   go run ./cmd/videoask -video clip.mp4 -model litellm
+#   go run ./cmd/videoask -video clip.mp4 -stream -show-reasoning
+#
+# (internal/videoask: context.Context, стриминг SSE, тесты).
+# Скрипт сохранён для обратной совместимости и не будет
+# развиваться.
 #
 # Обходит лимит аргументов shell («argument list too long»):
 # тело запроса собирается в временный файл и отправляется

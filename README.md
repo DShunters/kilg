@@ -82,50 +82,63 @@ WebM (EBML `Info/Duration`). Формат части — канонически�
 {"type":"video_url","video_url":{"url":"data:video/mp4;base64,...."}}
 ```
 
-Быстрый способ — готовый скрипт `scripts/video-request.sh`
-(собирает тело запроса в файл и отправляет `curl -d @file`,
-поэтому размер видео не ограничен лимитом аргументов shell):
+### CLI для видео-запросов: cmd/videoask
+
+Основной инструмент video-запросов — Go-клиент `cmd/videoask`
+(AUD-33): тело запроса собирается в памяти и отправляется одним
+http.Request, поэтому размер видео не ограничен лимитом
+аргументов shell («argument list too long»); поддержан стриминг
+SSE-чанков на лету.
 
 ```bash
-# <видео> [промпт] [модель] [max_tokens]
-scripts/video-request.sh video.mp4 "Опиши видео" litellm 800
+# сборка
+go build -o bin/videoask ./cmd/videoask
+
+# разовый запуск (без сборки)
+go run ./cmd/videoask -video ~/Downloads/tiger.mp4 \
+  -model litellm -max-tokens 8000
+
+# стриминг: content-дельты печатаются на лету в stdout,
+# reasoning — на stderr
+go run ./cmd/videoask -video clip.mp4 -model litellm \
+  -stream -show-reasoning
 ```
 
-Переменные окружения скрипта: `KILG_URL` (дефолт
-`http://127.0.0.1:18080/v1/chat/completions`), `KILG_KEY`
-(дефолт `mp123`; пустая строка — без Authorization).
+Флаги: `-video` (обязательно), `-prompt` (дефолт «Опиши
+видео»), `-model` (дефолт litellm), `-max-tokens` (дефолт
+8000), `-stream`, `-show-reasoning`, `-url` (дефолт
+`http://127.0.0.1:18080/v1/chat/completions`), `-key`
+(дефолт `mp123`; пустая строка — без Authorization-заголовка),
+`-timeout` (дефолт 15m).
 
-Ручной способ (эквивалент, для больших файлов обязательно
-через `-d @file` — inline-подстановка base64 в `-d '...'`
-ломается об «argument list too long» на видео больше ~0.5 МБ):
+Пакет `internal/videoask` переиспользуем:
+`Run(ctx, Options, stdout, stderr)` с `context.Context` —
+удобно для встраивания и тестов.
 
-```bash
-python3 -c '
-import base64, json
-b64 = base64.b64encode(open("video.mp4", "rb").read()).decode()
-print(json.dumps({"model": "litellm", "max_tokens": 800, "stream": False,
-  "messages": [{"role": "user", "content": [
-    {"type": "text", "text": "Опиши видео"},
-    {"type": "video_url", "video_url": {"url": "data:video/mp4;base64," + b64}}]}]}))
-' > /tmp/req.json
-curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
-  -H 'Content-Type: application/json' \
-  -H 'Authorization: Bearer mp123' \
-  -d @/tmp/req.json
-```
+Легаси: `scripts/video-request.sh` (bash+python3, `curl -d
+@file`) сохранён для обратной совместимости и не будет
+развиваться.
 
-Маршрутизация в обоих случаях одинаковая: видео ≤30с +
+Маршрутизация во всех случаях одинаковая: видео ≤30с +
 `model:litellm` → direct-путь LiteLLM; >30с или неизвестная
 длительность → автоматически Heavy через Kafka (gateway
 залогирует `routing to heavy by video duration`).
 
-Ограничение размера: тело запроса > 10 MiB (дефолт
-`MAX_REQUEST_BYTES`) — 413, а для heavy-маршрута сообщение
-Kafka ещё обязано проходить `KAFKA_MAX_MESSAGE_BYTES`
-(дефолт 10 MiB; топичный `max.message.bytes` поднимается
-автоматически при старте). Для больших видео поднимите обе
-переменные в `.env`, например до 50 MiB, и перезапустите
-`make start`.
+Ограничения размера (видео больше 10 MiB):
+
+- тело запроса > `MAX_REQUEST_BYTES` (дефолт 10 MiB) — 413;
+- heavy-маршрут: сообщение Kafka > `KAFKA_MAX_MESSAGE_BYTES`
+  (дефолт 10 MiB; топичный `max.message.bytes` поднимается
+  автоматически при старте);
+- запись/чтение крупных сообщений по TLS ограничены
+  `KAFKA_REQUEST_TIMEOUT` (дефолт 30с; AUD-32: 45 MiB при
+  uplink < 1.5 MiB/s не укладываются в 30с на попытку, и после
+  10 ретаев ≈ 5 минут gateway отвечает
+  `write tcp ... i/o timeout`).
+
+Для больших видео поднимите переменные в `.env` (например,
+`MAX_REQUEST_BYTES=52428800`, `KAFKA_MAX_MESSAGE_BYTES=52428800`,
+`KAFKA_REQUEST_TIMEOUT=300s`) и перезапустите `make start`.
 
 Пример: картинка (аналогично, часть `image_url`):
 

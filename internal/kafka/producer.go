@@ -284,7 +284,7 @@ type Consumer struct {
 	maxMessageBytes int64
 	// requestTimeout ограничивает запросы consumer к broker (AUD-32).
 	requestTimeout time.Duration
-	log             *slog.Logger
+	log            *slog.Logger
 }
 
 // NewConsumer builds a consumer for one topic in a consumer group.
@@ -336,6 +336,15 @@ func (c *Consumer) SetRequestTimeout(d time.Duration) {
 }
 
 // setFetchLimits applies the consumer fetch size limits when n > 0.
+// applyConsumerTimeouts применяет настроенный таймаут запросов
+// consumer к broker (AUD-32); 0 — дефолт sarama (BC).
+func applyConsumerTimeouts(cfg *sarama.Config, d time.Duration) {
+	if d > 0 {
+		cfg.Net.ReadTimeout = d
+		cfg.Net.WriteTimeout = d
+	}
+}
+
 func setFetchLimits(cfg *sarama.Config, n int64) {
 	if n <= 0 {
 		return
@@ -429,10 +438,7 @@ func (c *Consumer) Consume(
 	// значения достаточно.
 	cfg.Consumer.Group.Rebalance.Timeout = 60 * time.Second
 
-	if c.requestTimeout > 0 {
-		cfg.Net.ReadTimeout = c.requestTimeout
-		cfg.Net.WriteTimeout = c.requestTimeout
-	}
+	applyConsumerTimeouts(cfg, c.requestTimeout)
 
 	setFetchLimits(cfg, c.maxMessageBytes)
 
