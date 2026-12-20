@@ -30,9 +30,13 @@ func main() {
 	reg := prometheus.NewRegistry()
 	metrics := observability.NewMetrics(reg)
 
-	producer, err := kafka.NewProducerWithRewrite(
+	producer, err := kafka.NewProducerWithOptions(
 		cfg.KafkaBrokers,
-		cfg.KafkaAddressRewrite,
+		kafka.ProducerOptions{
+			Rewrite:         cfg.KafkaAddressRewrite,
+			TLS:             kafkaTLS(cfg),
+			MaxMessageBytes: cfg.KafkaMaxMessageBytes,
+		},
 	)
 	if err != nil {
 		log.Error(
@@ -131,6 +135,8 @@ func main() {
 	consumer.SetRewrite(
 		cfg.KafkaAddressRewrite,
 	)
+	consumer.SetTLS(kafkaTLS(cfg))
+	consumer.SetMaxMessageBytes(cfg.KafkaMaxMessageBytes)
 
 	go func() {
 		log.Info(
@@ -191,12 +197,40 @@ func ensureTopics(
 	cfg config.Config,
 	topics kafka.Topics,
 ) error {
-	return kafka.EnsureTopicsWithRewrite(
-		context.Background(),
+	ctx := context.Background()
+
+	if err := kafka.EnsureTopicsWithTLS(
+		ctx,
 		cfg.KafkaBrokers,
 		topics,
 		cfg.KafkaPartitions,
 		cfg.KafkaReplication,
 		cfg.KafkaAddressRewrite,
+		kafkaTLS(cfg),
+	); err != nil {
+		return err
+	}
+
+	// Большие vision-запросы (AUD-29): дефолтных 1 MiB у топика
+	// не хватает. Запас 1 MiB покрывает Kafka-конверт поверх тела.
+	return kafka.EnsureTopicMaxBytes(
+		ctx,
+		cfg.KafkaBrokers,
+		topics,
+		cfg.KafkaMaxMessageBytes+1<<20,
+		cfg.KafkaAddressRewrite,
+		kafkaTLS(cfg),
 	)
+}
+
+// kafkaTLS собирает TLS-конфигурацию Kafka из application config
+// (AUD-25). Zero-value означает «TLS выключен» (обратная
+// совместимость).
+func kafkaTLS(cfg config.Config) kafka.TLSConfig {
+	return kafka.TLSConfig{
+		Enabled:            cfg.KafkaTLS,
+		InsecureSkipVerify: cfg.KafkaTLSInsecure,
+		CAFile:             cfg.KafkaTLSCAFile,
+		ServerName:         cfg.KafkaTLSServerName,
+	}
 }

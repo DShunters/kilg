@@ -34,6 +34,18 @@ type Config struct {
 	KafkaConsumerStart  string // "latest" or "earliest"
 	KafkaAddressRewrite string // comma-separated "advertised=actual" pairs
 
+	// KafkaMaxMessageBytes — максимальный размер сообщения Kafka
+	// (producer + consumer fetch). Дефолт согласован с
+	// MaxRequestBytes: vision-запросы с base64-картинками могут
+	// быть в несколько мегабайт (AUD-29).
+	KafkaMaxMessageBytes int64
+
+	// Kafka TLS (AUD-25).
+	KafkaTLS           bool   // включить TLS к брокерам
+	KafkaTLSInsecure   bool   // не проверять сертификат (self-signed)
+	KafkaTLSCAFile     string // путь к пользовательскому CA
+	KafkaTLSServerName string // override SNI/hostname проверки
+
 	// Heavy LLM
 	HeavyBaseURL   string
 	HeavyModel     string
@@ -43,12 +55,14 @@ type Config struct {
 	HeavyWorkers   int           // max concurrent heavy generations
 	HeavyMaxRetry  int
 	HeavyHeartbeat time.Duration
+	HeavyMaxTokens int // ёмкость max_tokens heavy (AUD-28)
 
 	// LiteLLM
-	LiteLLMURL     string
-	LiteLLMModel   string
-	LiteLLMAPIKey  string
-	LiteLLMTimeout time.Duration
+	LiteLLMURL       string
+	LiteLLMModel     string
+	LiteLLMAPIKey    string
+	LiteLLMTimeout   time.Duration
+	LiteLLMMaxTokens int // ёмкость max_tokens litellm (AUD-28)
 
 	// Ollama
 	OllamaURL        string
@@ -56,13 +70,15 @@ type Config struct {
 	OllamaEmbedModel string
 	OllamaAPIKey     string
 	OllamaTimeout    time.Duration
+	OllamaMaxTokens  int // ёмкость max_tokens ollama (AUD-28)
 
 	// Misc
-	ContextWindow   int
-	BufferSize      int // per-request in-memory SSE buffer
-	LogLevel        string
-	MaxRequestBytes int64         // лимит тела HTTP-запроса (AUD-06/H3)
-	IdempotencyTTL  time.Duration // время жизни Idempotency-Key (AUD-09)
+	ContextWindow        int
+	BufferSize           int // per-request in-memory SSE buffer
+	LogLevel             string
+	MaxRequestBytes      int64         // лимит тела HTTP-запроса (AUD-06/H3)
+	IdempotencyTTL       time.Duration // время жизни Idempotency-Key (AUD-09)
+	VisionDirectMaxBytes int           // максимум image-данных для direct-маршрута (AUD-29); 0 = не ограничивать
 }
 
 // Default returns a Config populated with defaults.
@@ -85,6 +101,8 @@ func Default() Config {
 		KafkaConsumerStart:  "latest",
 		KafkaAddressRewrite: "",
 
+		KafkaMaxMessageBytes: 10 << 20, // 10 MiB, как MaxRequestBytes
+
 		HeavyBaseURL:   "https://deep.llm.net/v1",
 		HeavyModel:     "HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF:Q6_K_P",
 		HeavyTimeout:   2 * time.Hour,
@@ -92,21 +110,25 @@ func Default() Config {
 		HeavyWorkers:   2,
 		HeavyMaxRetry:  3,
 		HeavyHeartbeat: 30 * time.Second,
+		HeavyMaxTokens: 32000,
 
-		LiteLLMURL:     "http://fast.llm.net:8081/v1",
-		LiteLLMModel:   "/models/models/gemma-4-E4B/gemma-4-E4B-it-ultra-uncensored-heretic-Q2_K_XL.gguf",
-		LiteLLMTimeout: 5 * time.Minute,
+		LiteLLMURL:       "http://fast.llm.net:8081/v1",
+		LiteLLMModel:     "/models/models/gemma-4-E4B/gemma-4-E4B-it-ultra-uncensored-heretic-Q2_K_XL.gguf",
+		LiteLLMTimeout:   5 * time.Minute,
+		LiteLLMMaxTokens: 20000,
 
 		OllamaURL:        "http://ollama.llm.net:11434",
 		OllamaModel:      "llama3.2:3b-instruct-q4_K_M",
 		OllamaEmbedModel: "nomic-embed-text:latest",
 		OllamaTimeout:    5 * time.Minute,
+		OllamaMaxTokens:  2000,
 
-		ContextWindow:   8192,
-		BufferSize:      1024,
-		LogLevel:        "info",
-		MaxRequestBytes: 10 << 20, // 10 MiB
-		IdempotencyTTL:  24 * time.Hour,
+		ContextWindow:        8192,
+		BufferSize:           1024,
+		LogLevel:             "info",
+		MaxRequestBytes:      10 << 20, // 10 MiB
+		IdempotencyTTL:       24 * time.Hour,
+		VisionDirectMaxBytes: 786432, // 768 KiB base64 ≈ 576 KiB картинки
 	}
 }
 
@@ -137,6 +159,11 @@ func Load() Config {
 	c.KafkaReplication = getInt("KAFKA_REPLICATION", c.KafkaReplication)
 	c.KafkaConsumerStart = getEnv("KAFKA_CONSUMER_START", c.KafkaConsumerStart)
 	c.KafkaAddressRewrite = getEnv("KAFKA_ADDRESS_REWRITE", c.KafkaAddressRewrite)
+	c.KafkaMaxMessageBytes = getBytes("KAFKA_MAX_MESSAGE_BYTES", c.KafkaMaxMessageBytes)
+	c.KafkaTLS = getBool("KAFKA_TLS", c.KafkaTLS)
+	c.KafkaTLSInsecure = getBool("KAFKA_TLS_INSECURE", c.KafkaTLSInsecure)
+	c.KafkaTLSCAFile = getEnv("KAFKA_TLS_CA_FILE", c.KafkaTLSCAFile)
+	c.KafkaTLSServerName = getEnv("KAFKA_TLS_SERVER_NAME", c.KafkaTLSServerName)
 
 	c.HeavyBaseURL = getEnv("OPENAI_BASE_URL", c.HeavyBaseURL)
 	c.HeavyModel = getEnv("OPENAI_MODEL", c.HeavyModel)
@@ -148,23 +175,27 @@ func Load() Config {
 	c.HeavyWorkers = getInt("HEAVY_WORKERS", c.HeavyWorkers)
 	c.HeavyMaxRetry = getInt("HEAVY_MAX_RETRY", c.HeavyMaxRetry)
 	c.HeavyHeartbeat = getDuration("HEAVY_HEARTBEAT", c.HeavyHeartbeat)
+	c.HeavyMaxTokens = getInt("HEAVY_MAX_TOKENS", c.HeavyMaxTokens)
 
 	c.LiteLLMURL = getEnv("LITELLM_URL", c.LiteLLMURL)
 	c.LiteLLMModel = getEnv("LITELLM_MODEL", c.LiteLLMModel)
 	c.LiteLLMAPIKey = getEnv("LITELLM_API_KEY", "")
 	c.LiteLLMTimeout = getDuration("LITELLM_TIMEOUT", c.LiteLLMTimeout)
+	c.LiteLLMMaxTokens = getInt("LITELLM_MAX_TOKENS", c.LiteLLMMaxTokens)
 
 	c.OllamaURL = getEnv("OLLAMA_URL", c.OllamaURL)
 	c.OllamaModel = getEnv("OLLAMA_MODEL", c.OllamaModel)
 	c.OllamaEmbedModel = getEnv("OLLAMA_EMBED_MODEL", c.OllamaEmbedModel)
 	c.OllamaAPIKey = getEnv("OLLAMA_API_KEY", "")
 	c.OllamaTimeout = getDuration("OLLAMA_TIMEOUT", c.OllamaTimeout)
+	c.OllamaMaxTokens = getInt("OLLAMA_MAX_TOKENS", c.OllamaMaxTokens)
 
 	c.ContextWindow = getInt("CONTEXT_WINDOW", c.ContextWindow)
 	c.BufferSize = getInt("SSE_BUFFER_SIZE", c.BufferSize)
 	c.LogLevel = getEnv("LOG_LEVEL", c.LogLevel)
 	c.MaxRequestBytes = getBytes("MAX_REQUEST_BYTES", c.MaxRequestBytes)
 	c.IdempotencyTTL = getDuration("IDEMPOTENCY_TTL", c.IdempotencyTTL)
+	c.VisionDirectMaxBytes = getInt("VISION_DIRECT_MAX_BYTES", c.VisionDirectMaxBytes)
 	return c
 }
 

@@ -208,3 +208,76 @@ func TestChatResponseToolCallsOmitEmpty(t *testing.T) {
 		t.Errorf("empty reasoning_content must be omitted: %s", b)
 	}
 }
+
+// roleUser is the message role in vision tests.
+const roleUser = "user"
+
+// TestEstimateVisionBytes проверяет оценку объёма image-данных
+// multimodal-запроса (AUD-29).
+func TestEstimateVisionBytes(t *testing.T) {
+	const dataURL = "data:image/jpeg;base64,QUJDRA=="
+
+	msgs := []ChatMessage{
+		{Role: roleUser, Content: json.RawMessage(
+			`[{"type":"text","text":"что на фото?"},` +
+				`{"type":"image_url","image_url":{"url":"` + dataURL + `"}}]`,
+		)},
+	}
+
+	got := EstimateVisionBytes(msgs)
+
+	if got != int64(len(dataURL)) {
+		t.Errorf("estimate = %d, want %d", got, len(dataURL))
+	}
+}
+
+func TestEstimateVisionBytesRemoteURL(t *testing.T) {
+	// Удалённые URL не оцениваются: размер неизвестен gateway'у.
+	msgs := []ChatMessage{
+		{Role: roleUser, Content: json.RawMessage(
+			`[{"type":"image_url","image_url":{"url":"https://example.com/a.jpg"}}]`,
+		)},
+	}
+
+	if got := EstimateVisionBytes(msgs); got != 0 {
+		t.Errorf("estimate = %d, want 0 for remote URL", got)
+	}
+}
+
+func TestEstimateVisionBytesStringContent(t *testing.T) {
+	// Обычный текстовый запрос (content — строка) -> 0 (BC).
+	msgs := []ChatMessage{
+		{Role: roleUser, Content: json.RawMessage(`"привет"`)},
+	}
+
+	if got := EstimateVisionBytes(msgs); got != 0 {
+		t.Errorf("estimate = %d, want 0 for string content", got)
+	}
+}
+
+func TestEstimateVisionBytesMultiple(t *testing.T) {
+	const u1 = "data:image/png;base64,AAAA"
+	const u2 = "data:image/png;base64,BBBB"
+
+	msgs := []ChatMessage{
+		{Role: roleUser, Content: json.RawMessage(
+			`[` +
+				`{"type":"image_url","image_url":{"url":"` + u1 + `"}},` +
+				`{"type":"image_url","image_url":{"url":"` + u2 + `"}}]`,
+		)},
+		{Role: "assistant", Content: json.RawMessage(`"ок"`)},
+		{Role: roleUser, Content: json.RawMessage(`[{bad json`)},
+	}
+
+	want := int64(len(u1) + len(u2))
+
+	if got := EstimateVisionBytes(msgs); got != want {
+		t.Errorf("estimate = %d, want %d", got, want)
+	}
+}
+
+func TestEstimateVisionBytesEmpty(t *testing.T) {
+	if got := EstimateVisionBytes(nil); got != 0 {
+		t.Errorf("estimate = %d, want 0", got)
+	}
+}

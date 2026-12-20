@@ -140,3 +140,136 @@ func TestLoadBytesEnv(t *testing.T) {
 			cfg.MaxRequestBytes)
 	}
 }
+
+func TestLoadMaxTokensCapacity(t *testing.T) {
+	// AUD-28: дефолтная ёмкость провайдеров.
+	cfg := Default()
+	if cfg.OllamaMaxTokens != 2000 || cfg.LiteLLMMaxTokens != 20000 ||
+		cfg.HeavyMaxTokens != 32000 {
+		t.Errorf("defaults = %d/%d/%d, want 2000/20000/32000",
+			cfg.OllamaMaxTokens, cfg.LiteLLMMaxTokens,
+			cfg.HeavyMaxTokens)
+	}
+
+	oldOllama := os.Getenv("OLLAMA_MAX_TOKENS")
+	oldLitellm := os.Getenv("LITELLM_MAX_TOKENS")
+	oldHeavy := os.Getenv("HEAVY_MAX_TOKENS")
+
+	defer func() {
+		os.Setenv("OLLAMA_MAX_TOKENS", oldOllama)
+		os.Setenv("LITELLM_MAX_TOKENS", oldLitellm)
+		os.Setenv("HEAVY_MAX_TOKENS", oldHeavy)
+	}()
+
+	os.Setenv("OLLAMA_MAX_TOKENS", "4096")
+	os.Setenv("LITELLM_MAX_TOKENS", "65536")
+	os.Setenv("HEAVY_MAX_TOKENS", "131072")
+
+	cfg = Load()
+
+	if cfg.OllamaMaxTokens != 4096 {
+		t.Errorf("OllamaMaxTokens = %d, want 4096",
+			cfg.OllamaMaxTokens)
+	}
+	if cfg.LiteLLMMaxTokens != 65536 {
+		t.Errorf("LiteLLMMaxTokens = %d, want 65536",
+			cfg.LiteLLMMaxTokens)
+	}
+	if cfg.HeavyMaxTokens != 131072 {
+		t.Errorf("HeavyMaxTokens = %d, want 131072",
+			cfg.HeavyMaxTokens)
+	}
+}
+
+func TestLoadVisionLimit(t *testing.T) {
+	// AUD-29: дефолт 768 KiB.
+	if cfg := Default(); cfg.VisionDirectMaxBytes != 786432 {
+		t.Errorf("default VisionDirectMaxBytes = %d, want 786432",
+			cfg.VisionDirectMaxBytes)
+	}
+
+	old := os.Getenv("VISION_DIRECT_MAX_BYTES")
+
+	defer os.Setenv("VISION_DIRECT_MAX_BYTES", old)
+
+	os.Setenv("VISION_DIRECT_MAX_BYTES", "4096")
+
+	if cfg := Load(); cfg.VisionDirectMaxBytes != 4096 {
+		t.Errorf("VisionDirectMaxBytes = %d, want 4096",
+			cfg.VisionDirectMaxBytes)
+	}
+
+	// 0 — валидное значение (фича выключена), не дефолт.
+	os.Setenv("VISION_DIRECT_MAX_BYTES", "0")
+
+	if cfg := Load(); cfg.VisionDirectMaxBytes != 0 {
+		t.Errorf("VisionDirectMaxBytes = %d, want 0",
+			cfg.VisionDirectMaxBytes)
+	}
+}
+
+func TestLoadKafkaTLS(t *testing.T) {
+	// AUD-25: по умолчанию TLS выключен (обратная совместимость).
+	if cfg := Default(); cfg.KafkaTLS {
+		t.Error("KafkaTLS must default to false")
+	}
+	if cfg := Default(); cfg.KafkaTLSInsecure {
+		t.Error("KafkaTLSInsecure must default to false")
+	}
+
+	envs := []string{
+		"KAFKA_TLS", "KAFKA_TLS_INSECURE", "KAFKA_TLS_CA_FILE",
+		"KAFKA_TLS_SERVER_NAME",
+	}
+	olds := make(map[string]string, len(envs))
+
+	for _, e := range envs {
+		olds[e] = os.Getenv(e)
+		defer os.Setenv(e, olds[e])
+	}
+
+	os.Setenv("KAFKA_TLS", "true")
+	os.Setenv("KAFKA_TLS_INSECURE", "true")
+	os.Setenv("KAFKA_TLS_CA_FILE", "/tmp/ca.pem")
+	os.Setenv("KAFKA_TLS_SERVER_NAME", "kafka.example.net")
+
+	cfg := Load()
+
+	if !cfg.KafkaTLS || !cfg.KafkaTLSInsecure {
+		t.Errorf("TLS flags = %v/%v, want true/true",
+			cfg.KafkaTLS, cfg.KafkaTLSInsecure)
+	}
+	if cfg.KafkaTLSCAFile != "/tmp/ca.pem" {
+		t.Errorf("CAFile = %q", cfg.KafkaTLSCAFile)
+	}
+	if cfg.KafkaTLSServerName != "kafka.example.net" {
+		t.Errorf("ServerName = %q", cfg.KafkaTLSServerName)
+	}
+}
+
+func TestLoadKafkaMaxMessageBytes(t *testing.T) {
+	// Дефолт 10 MiB — согласован с MaxRequestBytes.
+	if cfg := Default(); cfg.KafkaMaxMessageBytes != 10<<20 {
+		t.Errorf("default = %d, want %d",
+			cfg.KafkaMaxMessageBytes, 10<<20)
+	}
+
+	old := os.Getenv("KAFKA_MAX_MESSAGE_BYTES")
+
+	defer os.Setenv("KAFKA_MAX_MESSAGE_BYTES", old)
+
+	os.Setenv("KAFKA_MAX_MESSAGE_BYTES", "2097152")
+
+	if cfg := Load(); cfg.KafkaMaxMessageBytes != 2097152 {
+		t.Errorf("MaxMessageBytes = %d, want 2097152",
+			cfg.KafkaMaxMessageBytes)
+	}
+
+	// Некорректное значение -> дефолт (семантика getBytes).
+	os.Setenv("KAFKA_MAX_MESSAGE_BYTES", "-1")
+
+	if cfg := Load(); cfg.KafkaMaxMessageBytes != 10<<20 {
+		t.Errorf("MaxMessageBytes = %d, want default 10485760",
+			cfg.KafkaMaxMessageBytes)
+	}
+}

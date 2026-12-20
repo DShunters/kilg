@@ -315,6 +315,9 @@ func expectEventSequence(
 	}
 }
 
+// envModel is the envelope model used in worker tests.
+const envModel = "env-model"
+
 // Raw SSE-чанки success-сценария (verbatim, как отдаёт provider).
 const (
 	chunkHello = `{"id":"c1","choices":[{"index":0,
@@ -342,7 +345,7 @@ func successScript() []providers.ProviderEvent {
 func assertProviderRequest(t *testing.T, prov *fakeProvider) {
 	t.Helper()
 	last := prov.lastRequest()
-	if last.Model != "env-model" {
+	if last.Model != envModel {
 		t.Errorf("model = %q, want env-model (envelope wins)", last.Model)
 	}
 	if !last.Stream {
@@ -388,7 +391,7 @@ func TestWorkerSuccessStreamsRawEvents(t *testing.T) {
 	prov := &fakeProvider{script: successScript()}
 	w := newTestWorker(t, prod, prov, 2, 3, 0)
 
-	err := w.process(context.Background(), testRequest("REQ1", "env-model"))
+	err := w.process(context.Background(), testRequest("REQ1", envModel))
 	if err != nil {
 		t.Fatalf("process: %v", err)
 	}
@@ -827,7 +830,7 @@ func TestWorkerAggregatesToolCalls(t *testing.T) {
 
 	if err := w.process(
 		context.Background(),
-		testRequest("REQ1", "env-model"),
+		testRequest("REQ1", envModel),
 	); err != nil {
 		t.Fatalf("process: %v", err)
 	}
@@ -865,4 +868,63 @@ func TestWorkerAggregatesToolCalls(t *testing.T) {
 		protocol.TypeRawSSE,
 		protocol.TypeCompleted,
 	})
+}
+
+// TestWorkerMultimodalPayloadPassthrough проверяет, что vision-запрос
+// (multimodal content с image_url) доходит до heavy-провайдера
+// verbatim через Extra (AUD-29): worker не реконструирует тело.
+func TestWorkerMultimodalPayloadPassthrough(t *testing.T) {
+	top := testTopics()
+	prod := kafka.NewFakeProducer()
+	prov := &fakeProvider{script: successScript()}
+	w := newTestWorker(t, prod, prov, 2, 3, 0)
+
+	const imageBody = `{"model":"payload-model",
+		"messages":[{"role":"user","content":[
+		{"type":"text","text":"что на фото?"},
+		{"type":"image_url","image_url":
+		{"url":"data:image/jpeg;base64,QUJDRA=="}}]}],
+		"max_tokens":300}`
+
+	req := protocol.Request{
+		RequestID: "REQ-VISION",
+		Provider:  "heavy",
+		Model:     envModel,
+		Payload:   []byte(imageBody),
+	}
+
+	if err := w.process(context.Background(), req); err != nil {
+		t.Fatalf("process: %v", err)
+	}
+
+	last := prov.lastRequest()
+
+	if last == nil {
+		t.Fatal("provider was not called")
+	}
+	if !last.Stream {
+		t.Error("stream must be true on heavy path")
+	}
+	if last.Model != envModel {
+		t.Errorf("model = %q, want env-model (envelope wins)",
+			last.Model)
+	}
+
+	// Оригинальное тело с картинкой сохранено verbatim.
+	if !strings.Contains(string(last.Extra), "image_url") {
+		t.Errorf("Extra lost image_url: %s", last.Extra)
+	}
+	if !strings.Contains(string(last.Extra), "QUJDRA==") {
+		t.Errorf("Extra lost base64 data: %s", last.Extra)
+	}
+	if !strings.Contains(string(last.Extra), `"max_tokens":300`) {
+		t.Errorf("Extra lost max_tokens: %s", last.Extra)
+	}
+
+	// Пайплайн completed отработал штатно.
+	events := eventValues(t, prod, top.Events)
+	cp := completedPayloadOf(t, events[len(events)-1])
+	if cp.Content != "Hello world" {
+		t.Errorf("content = %q, want 'Hello world'", cp.Content)
+	}
 }

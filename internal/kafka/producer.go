@@ -97,7 +97,66 @@ func NewProducer(brokers []string) (*Producer, error) {
 
 // NewProducerWithRewrite builds a durable async producer with optional
 // advertised-address rewrite.
+//
+// TLS по умолчанию выключен (обратная совместимость); для TLS
+// используйте NewProducerWithTLS.
 func NewProducerWithRewrite(brokers []string, rewrite string) (*Producer, error) {
+	return NewProducerWithTLS(brokers, rewrite, TLSConfig{})
+}
+
+// NewProducerWithTLS builds a durable async producer with optional
+// advertised-address rewrite and TLS (AUD-25).
+func NewProducerWithTLS(
+	brokers []string,
+	rewrite string,
+	tlsCfg TLSConfig,
+) (*Producer, error) {
+	return NewProducerWithOptions(brokers, ProducerOptions{
+		Rewrite: rewrite,
+		TLS:     tlsCfg,
+	})
+}
+
+// ProducerOptions describes durable producer construction (AUD-29).
+type ProducerOptions struct {
+	// Rewrite is the advertised-address rewrite spec.
+	Rewrite string
+	// TLS is the broker TLS configuration (AUD-25).
+	TLS TLSConfig
+	// MaxMessageBytes overrides sarama's default 1 MiB producer
+	// limit; 0 keeps the sarama default. Vision requests with
+	// base64 images may need several MiB.
+	MaxMessageBytes int64
+}
+
+// NewProducerWithOptions builds a durable async producer from the
+// full option set.
+func NewProducerWithOptions(
+	brokers []string,
+	o ProducerOptions,
+) (*Producer, error) {
+	cfg, err := producerSaramaConfig(o.Rewrite, o.TLS, o.MaxMessageBytes)
+	if err != nil {
+		return nil, err
+	}
+
+	p, err := sarama.NewAsyncProducer(brokers, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("kafka producer: %w", err)
+	}
+
+	return &Producer{p: p}, nil
+}
+
+// producerSaramaConfig builds the sarama producer configuration.
+//
+// Вынесено из NewProducerWithOptions для юнит-тестируемости без
+// брокера.
+func producerSaramaConfig(
+	rewrite string,
+	tlsCfg TLSConfig,
+	maxMessageBytes int64,
+) (*sarama.Config, error) {
 	cfg := sarama.NewConfig()
 
 	// В текущем проекте Kafka используется с API уровня 2.4.
@@ -129,14 +188,19 @@ func NewProducerWithRewrite(brokers []string, rewrite string) (*Producer, error)
 	cfg.Net.ReadTimeout = 30 * time.Second
 	cfg.Net.WriteTimeout = 30 * time.Second
 
-	applyRewrite(cfg, rewrite)
-
-	p, err := sarama.NewAsyncProducer(brokers, cfg)
-	if err != nil {
-		return nil, fmt.Errorf("kafka producer: %w", err)
+	// Vision-запросы с base64-картинками могут превышать дефолтный
+	// лимит sarama в 1 MiB (AUD-29).
+	if maxMessageBytes > 0 {
+		cfg.Producer.MaxMessageBytes = int(maxMessageBytes)
 	}
 
-	return &Producer{p: p}, nil
+	applyRewrite(cfg, rewrite)
+
+	if err := tlsCfg.apply(cfg); err != nil {
+		return nil, fmt.Errorf("kafka producer tls: %w", err)
+	}
+
+	return cfg, nil
 }
 
 // Publish sends a record and waits until Sarama receives either:
@@ -194,12 +258,14 @@ func (p *Producer) Close() error {
 
 // Consumer is a Sarama-based consumer-group consumer for one topic.
 type Consumer struct {
-	brokers []string
-	group   string
-	topic   string
-	start   string
-	rewrite string
-	log     *slog.Logger
+	brokers         []string
+	group           string
+	topic           string
+	start           string
+	rewrite         string
+	tls             TLSConfig
+	maxMessageBytes int64
+	log             *slog.Logger
 }
 
 // NewConsumer builds a consumer for one topic in a consumer group.
@@ -228,6 +294,30 @@ func NewConsumer(
 // хотя из контейнера доступен :9092.
 func (c *Consumer) SetRewrite(spec string) {
 	c.rewrite = spec
+}
+
+// SetTLS sets the TLS configuration (AUD-25).
+//
+// Вызывается до Consume; zero-value отключает TLS (BC).
+func (c *Consumer) SetTLS(tlsCfg TLSConfig) {
+	c.tls = tlsCfg
+}
+
+// SetMaxMessageBytes raises the consumer fetch size above sarama's
+// default 1 MiB so that large vision requests (AUD-29) can be
+// consumed. Values <= 0 keep the sarama default (BC).
+func (c *Consumer) SetMaxMessageBytes(n int64) {
+	c.maxMessageBytes = n
+}
+
+// setFetchLimits applies the consumer fetch size limits when n > 0.
+func setFetchLimits(cfg *sarama.Config, n int64) {
+	if n <= 0 {
+		return
+	}
+
+	cfg.Consumer.Fetch.Default = int32(n)
+	cfg.Consumer.Fetch.Max = int32(n)
 }
 
 // Consume starts consuming records.
@@ -314,7 +404,13 @@ func (c *Consumer) Consume(
 	// значения достаточно.
 	cfg.Consumer.Group.Rebalance.Timeout = 60 * time.Second
 
+	setFetchLimits(cfg, c.maxMessageBytes)
+
 	applyRewrite(cfg, c.rewrite)
+
+	if err := c.tls.apply(cfg); err != nil {
+		return fmt.Errorf("kafka consumer tls: %w", err)
+	}
 
 	client, err := sarama.NewConsumerGroup(
 		c.brokers,

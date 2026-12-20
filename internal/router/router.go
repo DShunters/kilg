@@ -55,6 +55,92 @@ func (r *Router) Route(model string) Route {
 	}
 }
 
+// RouteWithCapacity resolves routing accounting for the requested
+// max_tokens and the configured capacity of each provider (AUD-28).
+//
+// Правила:
+//
+//   - maxTokens <= 0 (не задан) — чистый Route(model);
+//   - maxTokens в пределах ёмкости маршрута — маршрут не меняется
+//     (явный выбор модели пользователя уважается);
+//   - maxTokens превышает ёмкость non-heavy маршрута — перерутинг
+//     на heavy с активной heavy моделью (heavy — самый ёмкий и
+//     durable путь);
+//   - heavy — потолок: ёмкость heavy не ограничивает запрос дальше
+//     (решение об обрезке остаётся за upstream).
+//
+// Существующий Route(model) не изменён (обратная совместимость).
+func (r *Router) RouteWithCapacity(model string, maxTokens int) Route {
+	route := r.Route(model)
+
+	if maxTokens <= 0 || route.Provider == "heavy" {
+		return route
+	}
+
+	if maxTokens <= r.Capacity(route.Provider) {
+		return route
+	}
+
+	return Route{
+		Provider: "heavy",
+		Model:    r.cfg.HeavyModel,
+		Async:    true,
+	}
+}
+
+// RouteWithVision resolves routing accounting for the size of image
+// data in a multimodal request (AUD-29).
+//
+// Правила:
+//
+//   - visionBytes <= 0 (картинок нет) — чистый Route(model);
+//   - visionBytes в пределах VISION_DIRECT_MAX_BYTES — direct-
+//     маршрут сохраняется (небольшие картинки проксируются
+//     модели image-to-text напрямую);
+//   - превышение лимита на non-heavy маршруте — перерутинг на
+//     heavy (durable-путь через Kafka);
+//   - лимит 0 — фича выключена ( BC);
+//   - heavy — потолок.
+//
+// Существующий Route(model) не изменён (обратная совместимость).
+func (r *Router) RouteWithVision(model string, visionBytes int) Route {
+	route := r.Route(model)
+
+	if visionBytes <= 0 || route.Provider == "heavy" {
+		return route
+	}
+
+	limit := r.cfg.VisionDirectMaxBytes
+
+	if limit <= 0 || visionBytes <= limit {
+		return route
+	}
+
+	return Route{
+		Provider: "heavy",
+		Model:    r.cfg.HeavyModel,
+		Async:    true,
+	}
+}
+
+// Capacity returns the configured max_tokens capacity of a provider.
+//
+// Значения по умолчанию: ollama 2000, litellm 20000, heavy 32000.
+// Неизвестный провайдер считается без ограничений (ёмкость 0 =
+// не ограничивать).
+func (r *Router) Capacity(provider string) int {
+	switch provider {
+	case "ollama":
+		return r.cfg.OllamaMaxTokens
+	case "litellm":
+		return r.cfg.LiteLLMMaxTokens
+	case "heavy":
+		return r.cfg.HeavyMaxTokens
+	default:
+		return 0
+	}
+}
+
 // Models lists the model ids exposed by /v1/models.
 func (r *Router) Models() []string {
 	return []string{

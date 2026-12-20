@@ -18,11 +18,14 @@ import (
 	"github.com/kafka-llm-gateway/gateway/internal/protocol"
 	"github.com/kafka-llm-gateway/gateway/internal/providers"
 	"github.com/kafka-llm-gateway/gateway/internal/providers/ollama"
+	"github.com/kafka-llm-gateway/gateway/internal/router"
 )
 
 const (
 	// providerLiteLLM is the direct-route provider name in tests.
 	providerLiteLLM = "litellm"
+	// providerOllama is the ollama provider name in tests.
+	providerOllama = "ollama"
 	// providerHeavy is the default async provider name in tests.
 	providerHeavy = "heavy"
 	// embeddingsObject is the OpenAI-compatible list object.
@@ -1070,5 +1073,413 @@ func TestIdempotencyTTLDisabled(t *testing.T) {
 
 	if got := srv.idempotentGet("KEY1"); got != idemReqID {
 		t.Errorf("get = %q, want %s (no TTL)", got, idemReqID)
+	}
+}
+
+// runCapacityRoute executes a chat request against srv and returns
+// the recorded llm.requests envelope (for Kafka routes).
+func runCapacityRoute(
+	t *testing.T,
+	srv *Server,
+	body string,
+) {
+	t.Helper()
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/chat/completions",
+		strings.NewReader(body),
+	)
+	rec := httptest.NewRecorder()
+
+	done := make(chan struct{})
+
+	go func() {
+		srv.Handler().ServeHTTP(rec, req)
+		close(done)
+	}()
+
+	requestID := waitForRequestsRecord(t, prodOf(srv))
+
+	srv.dispatch.Dispatch(protocol.Event{
+		RequestID: requestID,
+		Type:      protocol.TypeCompleted,
+		Sequence:  2,
+		Timestamp: time.Now(),
+		Payload: mustMarshal(t, protocol.CompletedPayload{
+			Content: "ok",
+		}),
+	})
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout waiting for response")
+	}
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// prodOf returns the fake producer wired into the test server.
+func prodOf(srv *Server) *kafka.FakeProducer {
+	return srv.producer.(*kafka.FakeProducer)
+}
+
+// requestRecord unmarshals the first llm.requests record.
+func requestRecord(t *testing.T, srv *Server) protocol.Request {
+	t.Helper()
+
+	recs := srv.producer.(*kafka.FakeProducer).RecordsFor("llm.requests")
+
+	if len(recs) == 0 {
+		t.Fatal("no llm.requests record")
+	}
+
+	var jr protocol.Request
+
+	if err := json.Unmarshal(recs[0].Value, &jr); err != nil {
+		t.Fatalf("unmarshal request: %v", err)
+	}
+
+	return jr
+}
+
+// TestChatRoutingOllamaOverCapacityGoesHeavy: max_tokens выше
+// ёмкости ollama (2000) -> heavy (AUD-28).
+func TestChatRoutingOllamaOverCapacityGoesHeavy(t *testing.T) {
+	srv, _, _ := newTestServer(t)
+
+	body := `{"model":"ollama","stream":false,
+		"max_tokens":32000,
+		"messages":[{"role":"user","content":"hi"}]}`
+
+	runCapacityRoute(t, srv, body)
+
+	jr := requestRecord(t, srv)
+
+	if jr.Provider != providerHeavy {
+		t.Errorf("provider = %q, want heavy (rerouted)", jr.Provider)
+	}
+	if jr.Model != srv.cfg.HeavyModel {
+		t.Errorf("model = %q, want %q", jr.Model, srv.cfg.HeavyModel)
+	}
+}
+
+// TestChatRoutingOllamaWithinCapacityStaysDirect: max_tokens в
+// пределах ёмкости -> direct-путь без Kafka (AUD-28).
+func TestChatRoutingOllamaWithinCapacityStaysDirect(t *testing.T) {
+	srv, prod, _ := newTestServer(t)
+	srv.providers = map[string]providers.Provider{
+		providerOllama: &fakeStreamProvider{
+			name:  providerOllama,
+			model: "llama-test",
+			events: []providers.ProviderEvent{
+				{Type: providers.EventRawSSE,
+					Raw: providerCompletionJSON},
+				{Type: providers.EventDone},
+			},
+		},
+	}
+
+	body := `{"model":"ollama","stream":false,
+		"max_tokens":2000,
+		"messages":[{"role":"user","content":"hi"}]}`
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/chat/completions",
+		strings.NewReader(body),
+	)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if recs := prod.RecordsFor("llm.requests"); len(recs) != 0 {
+		t.Errorf("direct route must not enqueue, got %d records",
+			len(recs))
+	}
+}
+
+// TestChatRoutingLiteLLMOverCapacityGoesHeavy: max_tokens выше
+// ёмкости litellm (20000) -> heavy (AUD-28).
+func TestChatRoutingLiteLLMOverCapacityGoesHeavy(t *testing.T) {
+	srv, _, _ := newTestServer(t)
+
+	body := `{"model":"litellm","stream":false,
+		"max_tokens":20001,
+		"messages":[{"role":"user","content":"hi"}]}`
+
+	runCapacityRoute(t, srv, body)
+
+	jr := requestRecord(t, srv)
+
+	if jr.Provider != providerHeavy {
+		t.Errorf("provider = %q, want heavy (rerouted)", jr.Provider)
+	}
+}
+
+// TestChatRoutingVisionSmallStaysDirect: маленькая картинка +
+// model:litellm -> direct-путь, Extra с картинкой доходит до
+// провайдера (AUD-29).
+func TestChatRoutingVisionSmallStaysDirect(t *testing.T) {
+	srv, prod, _ := newTestServer(t)
+
+	var last *providers.ChatRequest
+
+	prov := &fakeStreamProvider{
+		name:  providerLiteLLM,
+		model: "gemma-vision",
+		events: []providers.ProviderEvent{
+			{Type: providers.EventRawSSE,
+				Raw: providerCompletionJSON},
+			{Type: providers.EventDone},
+		},
+	}
+	srv.providers = map[string]providers.Provider{
+		providerLiteLLM: visionCapturingProvider{prov, &last},
+	}
+
+	body := `{"model":"litellm","stream":false,
+		"messages":[{"role":"user","content":[
+		{"type":"text","text":"что на фото?"},
+		{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,QUJDRA=="}}]}]}`
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/chat/completions",
+		strings.NewReader(body),
+	)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if recs := prod.RecordsFor("llm.requests"); len(recs) != 0 {
+		t.Errorf("small image must stay direct, got %d records",
+			len(recs))
+	}
+	if last == nil {
+		t.Fatal("provider was not called")
+	}
+	if !strings.Contains(string(last.Extra), "image_url") {
+		t.Errorf("provider Extra lost image_url: %s", last.Extra)
+	}
+}
+
+// TestChatRoutingVisionLargeGoesHeavy: большая картинка +
+// model:litellm -> heavy через Kafka (AUD-29).
+func TestChatRoutingVisionLargeGoesHeavy(t *testing.T) {
+	srv, _, _ := newTestServer(t)
+	srv.cfg.VisionDirectMaxBytes = 100
+	// Router держит копию конфига — пересоздаём его с новым лимитом.
+	srv.router = router.New(srv.cfg)
+
+	// base64-данные длиннее лимита (100 байт).
+	const bigURL = "data:image/jpeg;base64," +
+		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+		"AAAAAAAAAAAAAAAAAAAA"
+
+	body := `{"model":"litellm","stream":false,
+		"messages":[{"role":"user","content":[
+		{"type":"text","text":"что на фото?"},
+		{"type":"image_url","image_url":{"url":"` + bigURL + `"}}]}]}`
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/chat/completions",
+		strings.NewReader(body),
+	)
+	rec := httptest.NewRecorder()
+
+	done := make(chan struct{})
+
+	go func() {
+		srv.Handler().ServeHTTP(rec, req)
+		close(done)
+	}()
+
+	requestID := waitForRequestsRecord(t, prodOf(srv))
+
+	srv.dispatch.Dispatch(protocol.Event{
+		RequestID: requestID,
+		Type:      protocol.TypeCompleted,
+		Sequence:  2,
+		Timestamp: time.Now(),
+		Payload: mustMarshal(t, protocol.CompletedPayload{
+			Content: "на фото — кот",
+		}),
+	})
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout waiting for response")
+	}
+
+	jr := requestRecord(t, srv)
+
+	if jr.Provider != providerHeavy {
+		t.Errorf("provider = %q, want heavy (rerouted by image size)",
+			jr.Provider)
+	}
+	if jr.Model != srv.cfg.HeavyModel {
+		t.Errorf("model = %q, want %q", jr.Model, srv.cfg.HeavyModel)
+	}
+	// Оригинальное тело (с картинкой) сохранено в payload.
+	if !strings.Contains(string(jr.Payload), "image_url") {
+		t.Error("payload lost image_url passthrough")
+	}
+
+	var resp protocol.ChatResponse
+
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(resp.Choices) != 1 ||
+		string(resp.Choices[0].Message.Content) != `"на фото — кот"` {
+		t.Errorf("response = %s, want standard chat.completion",
+			rec.Body.String())
+	}
+}
+
+// TestChatRoutingTextOnlyUnaffected: текстовый запрос без картинок
+// маршрутизируется как прежде (BC, AUD-29).
+func TestChatRoutingTextOnlyUnaffected(t *testing.T) {
+	srv, prod, _ := newTestServer(t)
+	srv.cfg.VisionDirectMaxBytes = 10
+	srv.providers = map[string]providers.Provider{
+		providerLiteLLM: &fakeStreamProvider{
+			name:  providerLiteLLM,
+			model: "gemma-test",
+			events: []providers.ProviderEvent{
+				{Type: providers.EventRawSSE,
+					Raw: providerCompletionJSON},
+				{Type: providers.EventDone},
+			},
+		},
+	}
+
+	body := `{"model":"litellm","stream":false,
+		"messages":[{"role":"user","content":"привет"}]}`
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/chat/completions",
+		strings.NewReader(body),
+	)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if recs := prod.RecordsFor("llm.requests"); len(recs) != 0 {
+		t.Errorf("text-only must stay direct, got %d records",
+			len(recs))
+	}
+}
+
+// visionCapturingProvider remembers the last ChatRequest.
+type visionCapturingProvider struct {
+	inner *fakeStreamProvider
+	last  **providers.ChatRequest
+}
+
+func (p visionCapturingProvider) Name() string { return p.inner.Name() }
+
+func (p visionCapturingProvider) Model() string { return p.inner.Model() }
+
+func (p visionCapturingProvider) Complete(
+	ctx context.Context,
+	req *providers.ChatRequest,
+	events chan<- providers.ProviderEvent,
+) error {
+	*p.last = req
+
+	return p.inner.Complete(ctx, req, events)
+}
+
+// TestChatJSONNonStreamingMultimodalHeavy — регрессия бага
+// "heavy ignores stream:false" (наблюдение владельца 2026-12-20):
+// multimodal-запрос (картинка) + stream:false + heavy-маршрут
+// должен вернуть ОДИН JSON chat.completion, а не SSE-поток.
+func TestChatJSONNonStreamingMultimodalHeavy(t *testing.T) {
+	srv, _, _ := newTestServer(t)
+
+	const imageURL = "data:image/png;base64," +
+		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+	body := `{"model":"heavy","stream":false,"max_tokens":30000,
+		"messages":[{"role":"user","content":[
+		{"type":"text","text":"Что на фото?"},
+		{"type":"image_url","image_url":{"url":"` + imageURL + `"}}]}]}`
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/chat/completions",
+		strings.NewReader(body),
+	)
+	rec := httptest.NewRecorder()
+
+	done := make(chan struct{})
+
+	go func() {
+		srv.Handler().ServeHTTP(rec, req)
+		close(done)
+	}()
+
+	requestID := waitForRequestsRecord(t, prodOf(srv))
+
+	srv.dispatch.Dispatch(protocol.Event{
+		RequestID: requestID,
+		Type:      protocol.TypeCompleted,
+		Sequence:  2,
+		Timestamp: time.Now(),
+		Payload: mustMarshal(t, protocol.CompletedPayload{
+			Content: "На фото — шум",
+		}),
+	})
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout waiting for response")
+	}
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	// Ответ — один JSON-объект, а не SSE-поток.
+	bodyStr := rec.Body.String()
+
+	if strings.HasPrefix(bodyStr, "event:") ||
+		strings.HasPrefix(bodyStr, "data:") {
+		t.Errorf("response must be JSON, got SSE stream: %.120s",
+			bodyStr)
+	}
+
+	var resp protocol.ChatResponse
+
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	if resp.Object != "chat.completion" {
+		t.Errorf("object = %q, want chat.completion", resp.Object)
+	}
+	if len(resp.Choices) != 1 {
+		t.Fatalf("choices = %d, want 1", len(resp.Choices))
+	}
+	if got := string(resp.Choices[0].Message.Content); got !=
+		`"На фото — шум"` {
+		t.Errorf("content = %s, want %q",
+			got, "На фото — шум")
 	}
 }

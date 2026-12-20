@@ -83,7 +83,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	route := s.router.Route(req.Model)
+	route := s.routeRequest(req)
 
 	requestID := NewULID()
 	reused := false
@@ -325,6 +325,62 @@ func (s *Server) handleGetCompletionMessages(
 	r *http.Request,
 ) {
 	s.handleJobEvents(w, r)
+}
+
+// routeRequest выбирает маршрут с учётом max_tokens-ёмкости
+// провайдеров (AUD-28).
+//
+// Если запрошено больше токенов, чем capable у маршрута, и маршрут
+// не heavy — запрос перерутингается на heavy (durable-путь с
+// максимальных ёмкостью). Решение логируется.
+func (s *Server) routeRequest(req protocol.ChatRequest) router.Route {
+	route := s.router.Route(req.Model)
+
+	// AUD-28: max_tokens-ёмкость провайдера.
+	if req.MaxTokens != nil && *req.MaxTokens > 0 {
+		capacity := s.router.Capacity(route.Provider)
+
+		if route.Provider != "heavy" && capacity > 0 &&
+			*req.MaxTokens > capacity {
+			s.log.Info(
+				"routing to heavy by max_tokens capacity",
+				"requested_model", req.Model,
+				"requested_provider", route.Provider,
+				"max_tokens", *req.MaxTokens,
+				"capacity", capacity,
+				"heavy_model", s.router.Route("heavy").Model,
+			)
+
+			return s.router.RouteWithCapacity(req.Model, *req.MaxTokens)
+		}
+	}
+
+	// AUD-29: объём image-данных multimodal-запроса. Маленькая
+	// картинка проксируется direct-модели image-to-text, большая
+	// уходит на heavy через Kafka.
+	visionBytes := protocol.EstimateVisionBytes(req.Messages)
+
+	if visionBytes > 0 {
+		visionRoute := s.router.RouteWithVision(
+			req.Model,
+			int(visionBytes),
+		)
+
+		if visionRoute.Provider != route.Provider {
+			s.log.Info(
+				"routing to heavy by image size",
+				"requested_model", req.Model,
+				"requested_provider", route.Provider,
+				"vision_bytes", visionBytes,
+				"limit", s.cfg.VisionDirectMaxBytes,
+				"heavy_model", s.router.Route("heavy").Model,
+			)
+
+			return visionRoute
+		}
+	}
+
+	return route
 }
 
 func keyOf(r *http.Request) string {

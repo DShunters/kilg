@@ -52,7 +52,14 @@ func main() {
 	reg := prometheus.NewRegistry()
 	metrics := observability.NewMetrics(reg)
 
-	producer, err := kafka.NewProducerWithRewrite(cfg.KafkaBrokers, cfg.KafkaAddressRewrite)
+	producer, err := kafka.NewProducerWithOptions(
+		cfg.KafkaBrokers,
+		kafka.ProducerOptions{
+			Rewrite:         cfg.KafkaAddressRewrite,
+			TLS:             kafkaTLS(cfg),
+			MaxMessageBytes: cfg.KafkaMaxMessageBytes,
+		},
+	)
 	if err != nil {
 		log.Error("kafka producer init failed", "err", err)
 		os.Exit(1)
@@ -77,6 +84,7 @@ func main() {
 	dispatch := streaming.NewDispatcher(cfg.BufferSize)
 	replay := kafka.NewReplayReader(cfg.KafkaBrokers, cfg.KafkaEventsTopic)
 	replay.SetRewrite(cfg.KafkaAddressRewrite)
+	replay.SetTLS(kafkaTLS(cfg))
 	rt := router.New(cfg)
 
 	provs := map[string]providers.Provider{
@@ -99,6 +107,8 @@ func main() {
 
 	eventConsumer := kafka.NewConsumer(cfg.KafkaBrokers, cfg.KafkaConsumerGroup, cfg.KafkaEventsTopic, cfg.KafkaConsumerStart)
 	eventConsumer.SetRewrite(cfg.KafkaAddressRewrite)
+	eventConsumer.SetTLS(kafkaTLS(cfg))
+	eventConsumer.SetMaxMessageBytes(cfg.KafkaMaxMessageBytes)
 	consumerDone := make(chan error, 1)
 	go func() { consumerDone <- srv.RunEventConsumer(ctx, eventConsumer) }()
 
@@ -125,5 +135,40 @@ func main() {
 }
 
 func ensureTopics(cfg config.Config, topics kafka.Topics) error {
-	return kafka.EnsureTopicsWithRewrite(context.Background(), cfg.KafkaBrokers, topics, cfg.KafkaPartitions, cfg.KafkaReplication, cfg.KafkaAddressRewrite)
+	ctx := context.Background()
+
+	if err := kafka.EnsureTopicsWithTLS(
+		ctx,
+		cfg.KafkaBrokers,
+		topics,
+		cfg.KafkaPartitions,
+		cfg.KafkaReplication,
+		cfg.KafkaAddressRewrite,
+		kafkaTLS(cfg),
+	); err != nil {
+		return err
+	}
+
+	// Большие vision-запросы (AUD-29): дефолтных 1 MiB у топика
+	// не хватает. Запас 1 MiB покрывает Kafka-конверт поверх тела.
+	return kafka.EnsureTopicMaxBytes(
+		ctx,
+		cfg.KafkaBrokers,
+		topics,
+		cfg.KafkaMaxMessageBytes+1<<20,
+		cfg.KafkaAddressRewrite,
+		kafkaTLS(cfg),
+	)
+}
+
+// kafkaTLS собирает TLS-конфигурацию Kafka из application config
+// (AUD-25). Zero-value означает «TLS выключен» (обратная
+// совместимость).
+func kafkaTLS(cfg config.Config) kafka.TLSConfig {
+	return kafka.TLSConfig{
+		Enabled:            cfg.KafkaTLS,
+		InsecureSkipVerify: cfg.KafkaTLSInsecure,
+		CAFile:             cfg.KafkaTLSCAFile,
+		ServerName:         cfg.KafkaTLSServerName,
+	}
 }

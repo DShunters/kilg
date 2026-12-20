@@ -20,6 +20,7 @@ type ReplayReader struct {
 	brokers []string
 	topic   string
 	rewrite string
+	tls     TLSConfig
 }
 
 // NewReplayReader builds a replay reader.
@@ -30,12 +31,22 @@ func NewReplayReader(brokers []string, topic string) *ReplayReader {
 // SetRewrite sets the advertised-address rewrite spec.
 func (r *ReplayReader) SetRewrite(spec string) { r.rewrite = spec }
 
+// SetTLS sets the TLS configuration (AUD-25).
+//
+// Вызывается до ReadAll; zero-value отключает TLS (BC).
+func (r *ReplayReader) SetTLS(tlsCfg TLSConfig) { r.tls = tlsCfg }
+
 // ReadAll reads all records for the key from the start of the topic.
 // It returns when the current end offset is reached.
 func (r *ReplayReader) ReadAll(ctx context.Context, key string) ([]Record, error) {
 	cfg := sarama.NewConfig()
 	cfg.Version = sarama.V2_4_0_0
 	applyRewrite(cfg, r.rewrite)
+
+	if err := r.tls.apply(cfg); err != nil {
+		return nil, fmt.Errorf("replay client tls: %w", err)
+	}
+
 	client, err := sarama.NewClient(r.brokers, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("replay client: %w", err)
