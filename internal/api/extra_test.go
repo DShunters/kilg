@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1481,5 +1483,232 @@ func TestChatJSONNonStreamingMultimodalHeavy(t *testing.T) {
 		`"На фото — шум"` {
 		t.Errorf("content = %s, want %q",
 			got, "На фото — шум")
+	}
+}
+
+// videoMP4Base64 собирает минимальный MP4 (ftyp + moov(mvhd)) с
+// заданной длительностью в секундах и кодирует в base64 (AUD-31).
+func videoMP4Base64(t *testing.T, seconds uint32) string {
+	t.Helper()
+
+	atom := func(typ string, payload []byte) []byte {
+		// [size:4][type:4][payload]
+		out := make([]byte, 0, 8+len(payload))
+		hdr := make([]byte, 4)
+		binary.BigEndian.PutUint32(
+			hdr, uint32(8+len(payload)),
+		)
+		out = append(out, hdr...)
+		out = append(out, typ...)
+		out = append(out, payload...)
+		return out
+	}
+
+	// mvhd версии 0: timescale=1000, duration=seconds*1000.
+	mvhdPayload := make([]byte, 0, 68)
+	mvhdPayload = append(mvhdPayload, 0, 0, 0, 0) // version+flags
+	mvhdPayload = append(mvhdPayload, make([]byte, 8)...)
+	ts := make([]byte, 4)
+	binary.BigEndian.PutUint32(ts, 1000)
+	mvhdPayload = append(mvhdPayload, ts...)
+	dur := make([]byte, 4)
+	binary.BigEndian.PutUint32(dur, seconds*1000)
+	mvhdPayload = append(mvhdPayload, dur...)
+	mvhdPayload = append(mvhdPayload, make([]byte, 48)...)
+
+	ftyp := atom("ftyp", []byte("isom"))
+	mvhd := atom("mvhd", mvhdPayload)
+	moov := atom("moov", mvhd)
+
+	return base64.StdEncoding.EncodeToString(
+		append(ftyp, moov...),
+	)
+}
+
+// TestChatRoutingVideoLongGoesHeavy: видео длиннее лимита +
+// model:litellm -> heavy через Kafka (AUD-31).
+func TestChatRoutingVideoLongGoesHeavy(t *testing.T) {
+	srv, _, _ := newTestServer(t)
+
+	vid := videoMP4Base64(t, 45)
+
+	body := `{"model":"litellm","stream":false,
+		"messages":[{"role":"user","content":[
+		{"type":"text","text":"что на видео?"},
+		{"type":"video_url","video_url":{"url":"data:video/mp4;base64,` + vid + `"}}]}]}`
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/chat/completions",
+		strings.NewReader(body),
+	)
+	rec := httptest.NewRecorder()
+
+	done := make(chan struct{})
+
+	go func() {
+		srv.Handler().ServeHTTP(rec, req)
+		close(done)
+	}()
+
+	requestID := waitForRequestsRecord(t, prodOf(srv))
+
+	srv.dispatch.Dispatch(protocol.Event{
+		RequestID: requestID,
+		Type:      protocol.TypeCompleted,
+		Sequence:  2,
+		Timestamp: time.Now(),
+		Payload: mustMarshal(t, protocol.CompletedPayload{
+			Content: "тестовый паттерн",
+		}),
+	})
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout waiting for response")
+	}
+
+	jr := requestRecord(t, srv)
+
+	if jr.Provider != providerHeavy {
+		t.Errorf("provider = %q, want heavy (rerouted by video)",
+			jr.Provider)
+	}
+	if !strings.Contains(string(jr.Payload), "video_url") {
+		t.Error("payload lost video_url passthrough")
+	}
+}
+
+// TestChatRoutingVideoShortStaysDirect: видео короче лимита +
+// model:litellm -> direct без Kafka (AUD-31).
+func TestChatRoutingVideoShortStaysDirect(t *testing.T) {
+	srv, prod, _ := newTestServer(t)
+
+	var last *providers.ChatRequest
+
+	srv.providers = map[string]providers.Provider{
+		providerLiteLLM: visionCapturingProvider{
+			inner: &fakeStreamProvider{
+				name:  providerLiteLLM,
+				model: "video-model",
+				events: []providers.ProviderEvent{
+					{Type: providers.EventRawSSE,
+						Raw: providerCompletionJSON},
+					{Type: providers.EventDone},
+				},
+			},
+			last: &last,
+		},
+	}
+
+	vid := videoMP4Base64(t, 10)
+
+	body := `{"model":"litellm","stream":false,
+		"messages":[{"role":"user","content":[
+		{"type":"video_url","video_url":{"url":"data:video/mp4;base64,` + vid + `"}}]}]}`
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/chat/completions",
+		strings.NewReader(body),
+	)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if recs := prod.RecordsFor("llm.requests"); len(recs) != 0 {
+		t.Errorf("short video must stay direct, got %d records",
+			len(recs))
+	}
+	if last == nil || !strings.Contains(string(last.Extra), "video_url") {
+		t.Error("provider Extra lost video_url")
+	}
+}
+
+// TestChatRoutingVideoUnknownDurationGoesHeavy: видео без
+// распознанной длительности -> heavy (AUD-31).
+func TestChatRoutingVideoUnknownDurationGoesHeavy(t *testing.T) {
+	srv, _, _ := newTestServer(t)
+
+	body := `{"model":"litellm","stream":false,
+		"messages":[{"role":"user","content":[
+		{"type":"video_url","video_url":{"url":"https://example.com/v.mp4"}}]}]}`
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/chat/completions",
+		strings.NewReader(body),
+	)
+	rec := httptest.NewRecorder()
+
+	done := make(chan struct{})
+
+	go func() {
+		srv.Handler().ServeHTTP(rec, req)
+		close(done)
+	}()
+
+	requestID := waitForRequestsRecord(t, prodOf(srv))
+
+	srv.dispatch.Dispatch(protocol.Event{
+		RequestID: requestID,
+		Type:      protocol.TypeCompleted,
+		Sequence:  2,
+		Timestamp: time.Now(),
+		Payload: mustMarshal(t, protocol.CompletedPayload{
+			Content: "ok",
+		}),
+	})
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout waiting for response")
+	}
+
+	jr := requestRecord(t, srv)
+
+	if jr.Provider != providerHeavy {
+		t.Errorf("provider = %q, want heavy (unknown duration)",
+			jr.Provider)
+	}
+}
+
+// TestChatRoutingVideoTextOnlyUnaffected: запрос без видео
+// маршрутизируется как прежде (BC, AUD-31).
+func TestChatRoutingVideoTextOnlyUnaffected(t *testing.T) {
+	srv, prod, _ := newTestServer(t)
+	srv.providers = map[string]providers.Provider{
+		providerLiteLLM: &fakeStreamProvider{
+			name:  providerLiteLLM,
+			model: "gemma-test",
+			events: []providers.ProviderEvent{
+				{Type: providers.EventRawSSE,
+					Raw: providerCompletionJSON},
+				{Type: providers.EventDone},
+			},
+		},
+	}
+
+	body := `{"model":"litellm","stream":false,
+		"messages":[{"role":"user","content":"привет"}]}`
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/chat/completions",
+		strings.NewReader(body),
+	)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if recs := prod.RecordsFor("llm.requests"); len(recs) != 0 {
+		t.Errorf("text-only must stay direct, got %d records",
+			len(recs))
 	}
 }

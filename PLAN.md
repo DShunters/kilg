@@ -3259,3 +3259,112 @@ durable streaming
   best-effort до реализации.
 * BC-риск: низкий (внутренний формат запроса к ollama).
 * Тесты: unit на извлечение images + живой запрос с картинкой.
+
+### AUD-31 (HIGH). Видео-запросы: анализ видео для LiteLLM и heavy
+
+* Требование владельца (2026-12-20): аналог AUD-29 для видео —
+  пользователь отправляет видео на анализ и получает описание;
+  видео **до 30 секунд** проксируется провайдеру LiteLLM
+  (direct-путь), **большие** видео уходят провайдеру Heavy через
+  цепочку Kafka; формат ответа клиента не меняется
+  (`chat.completion` JSON / SSE).
+* Эмпирические данные (2026-12-20, ffmpeg testsrc 320x240,
+  10с/45с, H.264):
+  - heavy (`50.tk1tez.online`, Qwen3.8-27B IQ4_XS, capabilities
+    `multimodal`) **нативно принимает**
+    `{"type":"video_url","video_url":{"url":"data:video/mp4;base64,...}}`
+    — модель описала testsrc-паттерн (цветные полосы, круг,
+    счётчик);
+  - `{"type":"video","video":"data:..."}` → 400
+    `unsupported content[].type` (не поддерживается ни там, ни
+    там);
+  - litellm gemma-4-E4B (`31.28.27.171:8081`) → 400 на video_url
+    (видео не поддерживает; только картинки); litellm Inkling
+    (`10.0.0.150:3090`, владелец) — недоступен в момент
+    проверки, по словам владельца держит видео до 30с;
+  - worker-пATH не требует изменений: `Extra`-passthrough
+    доставляет video-части verbatim (как и для картинок).
+* Формат запроса-канон (единственный поддерживаемый):
+  content-часть `{"type":"video_url","video_url":{"url":...}}`,
+  url — `data:video/<container>;base64,<payload>` (MP4/MOV и
+  WebM) либо удалённый `http(s)`-URL.
+* Пакеты: protocol, config, router, api, документация.
+* Решение:
+  - `protocol.ScanVideo(messages) VideoScan` — поиск video-частей;
+    для `data:`-URL: base64-decode → парсинг длительности
+    (MP4: обход атомов `moov/mvhd`, версии 0 и 1; WebM: минимальный
+    EBML-обход `Segment/Info/Duration`); несколько частей →
+    максимальная длительность; удалённые URL и битые контейнеры →
+    `DurationKnown=false`;
+  - конфиг `VIDEO_DIRECT_MAX_SECONDS` (дефолт 30, `getFloat`,
+    отрицательные/битые значения → дефолт + warning);
+  - `Router.RouteWithVideo(model, seconds, durationKnown)`:
+    длительность известна и ≤ лимита → direct (выбор модели
+    пользователя уважается); > лимита → heavy; длительность
+    неизвестна → heavy (невозможно гарантировать лимит 30с);
+    heavy — потолок;
+  - `Server.routeRequest`: третья проверка после max_tokens
+    (AUD-28) и image-объёма (AUD-29), лог
+    "routing to heavy by video duration".
+* Правила маршрутизации (документировать в README):
+  | запрос | маршрут |
+  |--------|---------|
+  | видео ≤ 30с, `model:litellm` | direct (модель image/video-to-text) |
+  | видео > 30с, `model:litellm` | heavy через Kafka (автоматически) |
+  | видео любой длины, `model:heavy` | heavy через Kafka |
+  | видео, длительность неизвестна (remote URL/битый контейнер) | heavy |
+  | без видео | как прежде (BC) |
+* BC-риск: минимальный — новое поведение включается только при
+  наличии video-частей; публичные интерфейсы только дополняются;
+  существующие проверки (max_tokens, vision) не затрагиваются.
+* Ограничения (задокументировать):
+  - `MaxRequestBytes` (10 MiB по умолчанию) ограничивает размер
+    видео-запроса (413 при превышении);
+  - ollama-путь деградирует video-контент до строки prompt
+    (тот же пробел, что AUD-30 для картинок);
+  - litellm gemma-4-E4B видео не поддерживает (400 от провайдера)
+    — короткие видео имеют смысл для video-совместимых моделей
+    LiteLLM (Inkling у владельца).
+* Тесты: protocol (ScanVideo: MP4 v0/v1, WebM, строковый контент,
+  remote URL, битые данные, несколько частей), config (дефолт +
+  env + некорректные значения), router (границы 30с), api
+  (короткое→direct, длинное→heavy, неизвестное→heavy, BC без
+  видео, картинка+видео вместе).
+* Критерии приёмки: живые curl'ы (короткое видео + litellm →
+  direct; длинное + litellm → heavy с логом; ответ клиента в
+  прежнем формате); полный прогон тестов/race/lint; README с
+  примерами запросов.
+* Зависимости: AUD-28/AUD-29 (механизм routeRequest).
+
+#### Примеры запросов (curl)
+
+Короткое видео (≤30с) — direct-путь LiteLLM:
+
+    VID=$(base64 -b 0 -i video.mp4)
+    curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
+      -H 'Content-Type: application/json' \
+      -H 'Authorization: Bearer mp123' \
+      -d '{"model":"litellm","messages":[{"role":"user","content":[
+        {"type":"text","text":"Опиши видео"},
+        {"type":"video_url","video_url":{"url":"data:video/mp4;base64,'"$VID"'"}}]}],
+        "max_tokens":500,"stream":false}'
+
+Длинное видео (>30с) — автоматически Heavy через Kafka (та же
+команда; gateway залогирует "routing to heavy by video duration"):
+
+    curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
+      -H 'Content-Type: application/json' \
+      -H 'Authorization: Bearer mp123' \
+      -d '{"model":"litellm","messages":[{"role":"user","content":[
+        {"type":"text","text":"Опиши длинное видео"},
+        {"type":"video_url","video_url":{"url":"data:video/mp4;base64,'"$LONGVID"'"}}]}],
+        "max_tokens":800,"stream":false}'
+
+Явный heavy + streaming (SSE-чанки как обычно):
+
+    curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
+      -H 'Content-Type: application/json' \
+      -H 'Authorization: Bearer mp123' \
+      -d '{"model":"heavy","stream":true,"messages":[{"role":"user","content":[
+        {"type":"text","text":"Что происходит на видео?"},
+        {"type":"video_url","video_url":{"url":"data:video/mp4;base64,'"$VID"'"}}]}]}'

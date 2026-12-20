@@ -123,6 +123,44 @@ func (r *Router) RouteWithVision(model string, visionBytes int) Route {
 	}
 }
 
+// RouteWithVideo resolves routing accounting for video duration
+// (AUD-31).
+//
+// Правила:
+//
+//   - длительность известна и ≤ VIDEO_DIRECT_MAX_SECONDS —
+//     direct-маршрут сохраняется (короткое видео проксируется
+//     видео-совместимой direct-модели, например LiteLLM);
+//   - длительность превышает лимит — перерутинг на heavy
+//     (durable-путь через Kafka);
+//   - длительность неизвестна (удалённый URL или нераспознанный
+//     контейнер) — heavy: лимит 30с гарантировать нельзя;
+//   - heavy — потолок.
+//
+// Существующий Route(model) не изменён (обратная совместимость).
+func (r *Router) RouteWithVideo(
+	model string,
+	seconds float64,
+	durationKnown bool,
+) Route {
+	route := r.Route(model)
+
+	if route.Provider == "heavy" {
+		return route
+	}
+
+	if !durationKnown ||
+		seconds > r.cfg.VideoDirectMaxSeconds {
+		return Route{
+			Provider: "heavy",
+			Model:    r.cfg.HeavyModel,
+			Async:    true,
+		}
+	}
+
+	return route
+}
+
 // Capacity returns the configured max_tokens capacity of a provider.
 //
 // Значения по умолчанию: ollama 2000, litellm 20000, heavy 32000.

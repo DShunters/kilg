@@ -180,3 +180,60 @@ func TestRouteWithVisionOverLimit(t *testing.T) {
 		t.Errorf("limit=0: ollama@1G = %q, want ollama", got.Provider)
 	}
 }
+
+// TestRouteWithVideoWithinLimit проверяет: видео в пределах
+// лимита сохраняется на direct-маршруте (AUD-31).
+func TestRouteWithVideoWithinLimit(t *testing.T) {
+	c := cfg()
+	c.VideoDirectMaxSeconds = 30
+	r := New(c)
+
+	// Ровно лимит — direct.
+	if got := r.RouteWithVideo(providerOllama, 30, true); got.Provider != providerOllama {
+		t.Errorf("ollama@30s = %q, want ollama", got.Provider)
+	}
+	if got := r.RouteWithVideo(providerLiteLLM, 10, true); got.Provider != providerLiteLLM {
+		t.Errorf("litellm@10s = %q, want litellm", got.Provider)
+	}
+	// heavy — потолок.
+	got := r.RouteWithVideo(providerHeavy, 1000, true)
+	if got.Provider != providerHeavy || got.Model != c.HeavyModel {
+		t.Errorf("heavy@1000s = %+v, want heavy", got)
+	}
+}
+
+// TestRouteWithVideoOverLimit проверяет перерутинг длинного видео
+// на heavy (AUD-31).
+func TestRouteWithVideoOverLimit(t *testing.T) {
+	c := cfg()
+	c.VideoDirectMaxSeconds = 30
+	r := New(c)
+
+	got := r.RouteWithVideo(providerLiteLLM, 30.1, true)
+	if got.Provider != providerHeavy || !got.Async {
+		t.Errorf("litellm@30.1s = %+v, want heavy async", got)
+	}
+	if got.Model != c.HeavyModel {
+		t.Errorf("model = %q, want %q", got.Model, c.HeavyModel)
+	}
+}
+
+// TestRouteWithVideoUnknownDuration: неизвестная длительность
+// (remote URL / битый контейнер) -> heavy (AUD-31).
+func TestRouteWithVideoUnknownDuration(t *testing.T) {
+	c := cfg()
+	c.VideoDirectMaxSeconds = 30
+	r := New(c)
+
+	got := r.RouteWithVideo(providerLiteLLM, 0, false)
+	if got.Provider != providerHeavy {
+		t.Errorf("litellm unknown duration = %q, want heavy",
+			got.Provider)
+	}
+
+	// heavy при неизвестной длительности остаётся heavy.
+	got = r.RouteWithVideo(providerHeavy, 0, false)
+	if got.Provider != providerHeavy {
+		t.Errorf("heavy unknown = %q, want heavy", got.Provider)
+	}
+}

@@ -273,3 +273,38 @@ func TestLoadKafkaMaxMessageBytes(t *testing.T) {
 			cfg.KafkaMaxMessageBytes)
 	}
 }
+
+func TestLoadVideoLimit(t *testing.T) {
+	// AUD-31: дефолт 30 секунд.
+	if cfg := Default(); cfg.VideoDirectMaxSeconds != 30 {
+		t.Errorf("default VideoDirectMaxSeconds = %v, want 30",
+			cfg.VideoDirectMaxSeconds)
+	}
+
+	old := os.Getenv("VIDEO_DIRECT_MAX_SECONDS")
+
+	defer os.Setenv("VIDEO_DIRECT_MAX_SECONDS", old)
+
+	os.Setenv("VIDEO_DIRECT_MAX_SECONDS", "60.5")
+
+	if cfg := Load(); cfg.VideoDirectMaxSeconds != 60.5 {
+		t.Errorf("VideoDirectMaxSeconds = %v, want 60.5",
+			cfg.VideoDirectMaxSeconds)
+	}
+
+	// Некорректное значение -> дефолт.
+	os.Setenv("VIDEO_DIRECT_MAX_SECONDS", "abc")
+
+	if cfg := Load(); cfg.VideoDirectMaxSeconds != 30 {
+		t.Errorf("VideoDirectMaxSeconds = %v, want default 30",
+			cfg.VideoDirectMaxSeconds)
+	}
+
+	// Отрицательное значение -> дефолт.
+	os.Setenv("VIDEO_DIRECT_MAX_SECONDS", "-5")
+
+	if cfg := Load(); cfg.VideoDirectMaxSeconds != 30 {
+		t.Errorf("VideoDirectMaxSeconds = %v, want default 30",
+			cfg.VideoDirectMaxSeconds)
+	}
+}

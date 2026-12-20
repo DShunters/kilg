@@ -380,6 +380,34 @@ func (s *Server) routeRequest(req protocol.ChatRequest) router.Route {
 		}
 	}
 
+	// AUD-31: длительность видео. До VIDEO_DIRECT_MAX_SECONDS
+	// (дефолт 30с) видео проксируется direct-провайдеру, более
+	// длинные — уходят на heavy; неизвестная длительность тоже
+	// heavy (лимит гарантировать нельзя).
+	videoScan := protocol.ScanVideo(req.Messages)
+
+	if videoScan.Parts > 0 {
+		videoRoute := s.router.RouteWithVideo(
+			req.Model,
+			videoScan.Seconds,
+			videoScan.DurationKnown,
+		)
+
+		if videoRoute.Provider != route.Provider {
+			s.log.Info(
+				"routing to heavy by video duration",
+				"requested_model", req.Model,
+				"requested_provider", route.Provider,
+				"video_seconds", videoScan.Seconds,
+				"duration_known", videoScan.DurationKnown,
+				"limit_seconds", s.cfg.VideoDirectMaxSeconds,
+				"heavy_model", s.router.Route("heavy").Model,
+			)
+
+			return videoRoute
+		}
+	}
+
 	return route
 }
 

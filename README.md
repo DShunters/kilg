@@ -53,6 +53,88 @@ DELETE /v1/chat/completions/{id}
 GET    /v1/chat/completions/{id}/messages
 ```
 
+### Мультимодальные запросы: изображения и видео
+
+`POST /v1/chat/completions` принимает OpenAI-совместимые
+content-части `image_url` (картинки) и `video_url` (видео) с
+`data:`-URL (base64). Маршрутизация автоматически выбирает
+провайдера по ёмкости:
+
+| запрос | маршрут |
+|--------|---------|
+| видео ≤ 30с (`VIDEO_DIRECT_MAX_SECONDS`), `model:litellm` | direct — проксируется видео-совместимой модели LiteLLM |
+| видео > 30с или длительность неизвестна (remote URL/битый контейнер) | Heavy через Kafka (автоматически) |
+| картинка ≤ 768 KiB base64 (`VISION_DIRECT_MAX_BYTES`) | direct — проксируется модели image-to-text |
+| картинка > 768 KiB base64 | Heavy через Kafka (автоматически) |
+| `max_tokens` выше ёмкости провайдера (ollama 2000 / litellm 20000 / heavy 32000) | Heavy через Kafka |
+| `model:heavy` или без `model` | Heavy через Kafka |
+| только текст | как прежде (обратная совместимость) |
+
+Heavy — потолок: дальше маршрутизация не перерутингивается.
+Ответ клиента всегда в прежнем формате: `stream:false` — один
+объект `chat.completion`, `stream:true` — SSE-чанки; ответ
+heavy-провайдера может содержать `reasoning_content`.
+
+Поддерживаемые контейнеры видео: MP4/MOV (атом `moov/mvhd`) и
+WebM (EBML `Info/Duration`). Формат части — канонический:
+
+```json
+{"type":"video_url","video_url":{"url":"data:video/mp4;base64,...."}}
+```
+
+Пример: короткое видео (≤30с) — direct-путь LiteLLM:
+
+```bash
+VID=$(base64 -b 0 -i video.mp4)
+curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer mp123' \
+  -d '{"model":"litellm","messages":[{"role":"user","content":[
+    {"type":"text","text":"Опиши видео"},
+    {"type":"video_url","video_url":{"url":"data:video/mp4;base64,'"$VID"'"}}]}],
+    "max_tokens":500,"stream":false}'
+```
+
+Пример: длинное видео (>30с) — автоматически Heavy через Kafka
+(та же команда; gateway залогирует `routing to heavy by video
+duration`):
+
+```bash
+LONGVID=$(base64 -b 0 -i long_video.mp4)
+curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer mp123' \
+  -d '{"model":"litellm","messages":[{"role":"user","content":[
+    {"type":"text","text":"Опиши длинное видео"},
+    {"type":"video_url","video_url":{"url":"data:video/mp4;base64,'"$LONGVID"'"}}]}],
+    "max_tokens":800,"stream":false}'
+```
+
+Пример: картинка (аналогично, часть `image_url`):
+
+```bash
+IMG=$(base64 -b 0 -i photo.jpg)
+curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer mp123' \
+  -d '{"model":"heavy","messages":[{"role":"user","content":[
+    {"type":"text","text":"Что на фото?"},
+    {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,'"$IMG"'"}}]}],
+    "max_tokens":3000,"stream":false}'
+```
+
+Ограничения:
+
+- размер тела запроса ограничен `MAX_REQUEST_BYTES` (дефолт
+  10 MiB; 413 при превышении) — это же ограничение и для
+  Kafka-сообщений (`KAFKA_MAX_MESSAGE_BYTES`, дефолт 10 MiB);
+- direct-модель LiteLLM должна поддерживать видео (модель
+  gemma-4-E4B на `31.28.27.171:8081` — только картинки; для
+  коротких видео нужна видео-совместимая модель, например
+  Inkling); heavy (Qwen3.8-27B) поддерживает и фото, и видео;
+- ollama-путь multimodal-контент пока сериализует в строку
+  prompt (задача AUD-30).
+
 
 ## Gateway
 

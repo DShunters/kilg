@@ -3,6 +3,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -73,12 +74,13 @@ type Config struct {
 	OllamaMaxTokens  int // ёмкость max_tokens ollama (AUD-28)
 
 	// Misc
-	ContextWindow        int
-	BufferSize           int // per-request in-memory SSE buffer
-	LogLevel             string
-	MaxRequestBytes      int64         // лимит тела HTTP-запроса (AUD-06/H3)
-	IdempotencyTTL       time.Duration // время жизни Idempotency-Key (AUD-09)
-	VisionDirectMaxBytes int           // максимум image-данных для direct-маршрута (AUD-29); 0 = не ограничивать
+	ContextWindow         int
+	BufferSize            int // per-request in-memory SSE buffer
+	LogLevel              string
+	MaxRequestBytes       int64         // лимит тела HTTP-запроса (AUD-06/H3)
+	IdempotencyTTL        time.Duration // время жизни Idempotency-Key (AUD-09)
+	VisionDirectMaxBytes  int           // максимум image-данных для direct-маршрута (AUD-29); 0 = не ограничивать
+	VideoDirectMaxSeconds float64       // максимум длительности видео для direct-маршрута (AUD-31)
 }
 
 // Default returns a Config populated with defaults.
@@ -123,12 +125,13 @@ func Default() Config {
 		OllamaTimeout:    5 * time.Minute,
 		OllamaMaxTokens:  2000,
 
-		ContextWindow:        8192,
-		BufferSize:           1024,
-		LogLevel:             "info",
-		MaxRequestBytes:      10 << 20, // 10 MiB
-		IdempotencyTTL:       24 * time.Hour,
-		VisionDirectMaxBytes: 786432, // 768 KiB base64 ≈ 576 KiB картинки
+		ContextWindow:         8192,
+		BufferSize:            1024,
+		LogLevel:              "info",
+		MaxRequestBytes:       10 << 20, // 10 MiB
+		IdempotencyTTL:        24 * time.Hour,
+		VisionDirectMaxBytes:  786432, // 768 KiB base64 ≈ 576 KiB картинки
+		VideoDirectMaxSeconds: 30,     // видео до 30с — direct (AUD-31)
 	}
 }
 
@@ -196,6 +199,7 @@ func Load() Config {
 	c.MaxRequestBytes = getBytes("MAX_REQUEST_BYTES", c.MaxRequestBytes)
 	c.IdempotencyTTL = getDuration("IDEMPOTENCY_TTL", c.IdempotencyTTL)
 	c.VisionDirectMaxBytes = getInt("VISION_DIRECT_MAX_BYTES", c.VisionDirectMaxBytes)
+	c.VideoDirectMaxSeconds = getFloat("VIDEO_DIRECT_MAX_SECONDS", c.VideoDirectMaxSeconds)
 	return c
 }
 
@@ -239,6 +243,24 @@ func getBool(key string, def bool) bool {
 	return def
 }
 
+// getFloat читает float-переменные окружения; некорректные и
+// отрицательные значения отклоняются с warning (AUD-31).
+func getFloat(key string, def float64) float64 {
+	if v, ok := os.LookupEnv(key); ok {
+		f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		if err == nil {
+			if f < 0 {
+				warnBadEnv(key, v, errNegativeValue)
+			} else {
+				return f
+			}
+		} else {
+			warnBadEnv(key, v, err)
+		}
+	}
+	return def
+}
+
 func getDuration(key string, def time.Duration) time.Duration {
 	if v, ok := os.LookupEnv(key); ok {
 		d, err := time.ParseDuration(strings.TrimSpace(v))
@@ -273,6 +295,9 @@ func getBytes(key string, def int64) int64 {
 // До инициализации slog в main конфигурация используется на самой
 // ранней стадии, поэтому предупреждение уходит в slog.Default()
 // (stderr) — значение не «проглатывается» молча (AUD-18).
+// errNegativeValue — значение не может быть отрицательным.
+var errNegativeValue = errors.New("negative value")
+
 func warnBadEnv(key, value string, err error) {
 	slog.Warn(
 		"config: invalid environment value, using default",
