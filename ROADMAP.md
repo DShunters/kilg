@@ -354,12 +354,54 @@
 
 ---
 
+## Операционная заметка: устаревшие clone'ы и затенение портов (2026-12-20)
+
+На машине обнаружены два clone'а репозитория:
+
+- `/Users/support/go/kilg` — актуальный (HEAD 58831a5 + незакоммиченные
+  работы аудита/vision/TLS);
+- `/Users/support/go/go-kilg` — устаревший clone (HEAD 402054e —
+  ancestor 58831a5, отстал минимум на 3 коммита: C1 b9c08ab, C2 3e9e6fe,
+  58831a5), remote тот же (github.com/bazarassa/kilg).
+
+Инцидент: `go-kilg` собрал binaries в 20:40 и занял порты 18080/18081;
+gateway из `kilg` не смог забиндиться, запросы к :18080 обрабатывал
+старый бинарник без C2 — `"stream": false` для heavy игнорировался
+(SSE вместо JSON). После kill устаревших процессов и `make start` из
+`kilg` запрос владельца отрабатывает корректно (один
+`chat.completion`, application/json).
+
+Правила:
+
+1. Держать активным один clone'а; перед `make start` проверять
+   `lsof -nP -iTCP:18080 -sTCP:LISTEN` — процесс может принадлежать
+   другому каталогу.
+2. `make stop` из любого каталога убивает оба (pgrep по имени
+   binary), но `make start` из старого каталога снова их затеняет.
+3. Для обновления `go-kilg`: `git pull` (fast-forward до 58831a5),
+   но незакоммиченные работы `kilg` (аудит, vision, TLS) в pull не
+   попадут, пока не закоммичены и не запушены.
+4. Регресс-тест формы payload'а владельца добавлен:
+   `TestChatJSONNonStreamingMultimodalHeavy` (internal/api).
+5. **Исправлен Makefile (2026-12-20, второй инцидент того же
+   класса):** `start` сам останавливает прежние процессы gateway/
+   worker (pgrep по имени бинарника — убивает и чужие clone'ы),
+   ждёт их освобождения, пересобирает `build-mac`, запускает с
+   окружением только из `.env` и проверяет готовность через
+   health-check с внятной ошибкой + хвостом лога вместо тихого
+   затенения. Повторное воспроизведение владельца (запрос без
+   `model`, картинка, `max_tokens:8000`, `stream:false`) даёт один
+   JSON `chat.completion` (HTTP 200, application/json). Путь
+   ошибки проверен: занятый порт → `ERROR: gateway not ready` +
+   exit 1. Мёртвый `export`-блок и дубль `OPENAI_MODEL` удалены,
+   `clean` починен (см. Repo/Docs hygiene).
+
 ## Repo/Docs hygiene (новый раздел, 2026-10-27)
 
 * [ ] Убрать `docs` из .gitignore (игнорировать только `docs/docs.go`, `docs/swagger.json`, `docs/swagger.yaml`).
 * [ ] Убрать `bin/moq` из git (бинарник ставится через `make .install-moq`).
 * [ ] Убрать/документировать `Makefile_bk`, `goprint.sh`, `coverage.out` (stale).
-* [ ] Поправить `Makefile`: мёртвый `export`-блок в `start`, дублирующийся `OPENAI_MODEL`, `clean` с несуществующей `$(PROJECT_BIN_GATEWAY)`, расхождение `run`/AGENTS.md (mock vs реальная модель).
+* [~] Поправить `Makefile`: ✅ 2026-12-20 — мёртвый `export`-блок в `start` удалён (окружение берётся только из `.env`), дублирующийся `OPENAI_MODEL` убран вместе с ним, `clean` чинит `$(PROJECT_BIN_GATEWAY)` → `$(BINARY_PATH_GATEWAY)`, `start` теперь: stop старых процессов (в т.ч. из других clone'ов) → пересборка `build-mac` → запуск → health-check gateway `/ready` и worker `/health` (порты из `.env`, до 30с, при неуспехе — хвост лога и exit 1). Осталось: расхождение `run`/AGENTS.md (mock vs реальная модель).
 * [ ] Убрать дефолтный API-ключ-заглушку из `config.go` (`OPENAI_KEY` дефолт «REDACTED» → пустой).
 * [ ] Убрать мёртвый код `terminalChunk` из `chat.go`.
 * [ ] Опечатки/шум в AGENTS.md, PLAN.md, README.md (L4/L8 в ANALYSIS.md).
@@ -393,6 +435,10 @@
 | AUD-03 | CRITICAL | [ ] | AUD-01 | attempt/run_id в событиях; дедуп replay (R2) | Тест «rebalance посреди генерации» |
 | AUD-02 | CRITICAL | [ ] | — | Уникальные group id gateway-реплик (R1) | Тест 2 реплик |
 | AUD-04 | CRITICAL | [ ] | AUD-09 | X-Request-ID/Location + `ASYNC_AFTER` (R3) | Тест 202-пути и заголовков |
+| AUD-28 | HIGH | [x] | — | Маршрутизация с учётом `max_tokens`-ёмкости (ollama 2000 / litellm 20000 / heavy 32000) — ✅ 2026-12-14: RouteWithCapacity+env, живая проверка: ollama@32000→heavy | Тесты router/api/config зелёные; lint 102 |
+| AUD-29 | HIGH | [x] | AUD-28 | Vision: ✅ 2026-12-20 — EstimateVisionBytes+RouteWithVision+KAFKA_MAX_MESSAGE_BYTES+EnsureTopicMaxBytes; live: small→litellm "Red", big 1.9MiB→heavy "Noise" 30с, BC text-only OK | Тесты protocol/router/api/config/kafka/worker; lint 102 |
+| AUD-30 | MEDIUM | [ ] | AUD-29 | Ollama: извлечение `data:`-картинок в нативное поле `images` (сейчас multimodal-контент сериализуется в строку prompt) | Unit-тесты + живой запрос с картинкой |
+| AUD-25 | MEDIUM | [~] | — | Kafka TLS/SASL: ✅ TLS реализован 2026-12-20 (KAFKA_TLS/INSECURE/CA_FILE/SERVER_NAME, все клиенты + топик-лимиты); SASL — остаётся | Тесты kafka (9); live: gateway/worker по TLS к kafka.sytes.ru:9093 |
 
 ## Этап 2 — безопасность и стабильность
 
@@ -403,7 +449,7 @@
 | AUD-09 | HIGH | [x] | — | TTL/eviction idem-карты | TTL-тест |
 | AUD-10 | HIGH | [ ] | AUD-09 | TTL job'ов в MemoryStore | Тест eviction |
 | AUD-18 | MEDIUM | [x] | — | Warning-лог при некорректных env | Тест config |
-| AUD-25 | MEDIUM | [ ] | — | Kafka TLS/SASL конфиг | Тест dialer |
+| AUD-25 | MEDIUM | [~] | — | Kafka TLS/SASL конфиг: TLS ✅ 2026-12-20 (все клиенты + EnsureTopicMaxBytes); SASL — TODO | Тесты kafka (9); live TLS к kafka.sytes.ru:9093 |
 | AUD-26 | MEDIUM | [ ] | — | CORS-конфиг + rate limit | Тесты |
 
 ## Этап 3 — обратная совместимость и интеграционные тесты

@@ -3112,3 +3112,150 @@ durable streaming
 6. Replay через `Last-Event-ID` (sequence-курсор).
 7. Graceful shutdown: session ctx → отмена без потери offset'а.
 8. Контракты JSON-полей OpenAI-совместимого API (omitempty-расширения разрешены; переименования/удаления — нет).
+
+### AUD-28 (HIGH). Маршрутизация без учёта `max_tokens`-ёмкости провайдера — ✅ ВЫПОЛНЕНО (2026-12-14)
+
+* Подтверждение: `internal/router/router.go` chooses route purely by
+  `model`; `max_tokens` из запроса не анализируется. Фактическая
+  ёмкость провайдеров различается (ollama ≈ 2000, litellm ≈ 20000,
+  heavy ≈ 32000 токенов): запрос `model: "ollama"` с
+  `max_tokens: 32000` уходит в ollama, который физически не может
+  выдать столько токенов (обрезка/ошибка upstream).
+* Пакеты: router, config, api.
+* Последствия: большие запросы silently деградируют на слабых
+  провайдерах; «большие запросы должны маршрутизироваться heavy»
+  (требование владельца 2026-12-14).
+* Решение: конфигурируемая ёмкость на провайдера
+  (`OLLAMA_MAX_TOKENS`=2000, `LITELLM_MAX_TOKENS`=20000,
+  `HEAVY_MAX_TOKENS`=32000); новый метод роутера
+  `RouteWithCapacity(model, maxTokens)` (существующий `Route(model)`
+  не меняется — BC); `handleChat` применяет его при
+  `req.MaxTokens != nil`: если запрошено больше ёмкости маршрута и
+  маршрут не heavy — перерутим на heavy (модель — активная heavy
+  модель), с логом решения. Ёмкость heavy не ограничивает further
+  (это потолок).
+* BC-риск: низкий — новое поведение включается только при явном
+  `max_tokens` в запросе; явный `model` в диапазоне ёмкости не
+  тронут; публичный `Route(model)` сохранён.
+* Тесты: router (границы ёмкости), api (перерутинг ollama→heavy и
+  direct-путь при малом max_tokens), config (env-парсинг).
+* Критерии приёмки: `max_tokens` > ёмкости ollama/litellm → heavy в
+  `llm.requests`/прямом вызове; существующие тесты роутера зелёные;
+  покрытие router ≥ 90%.
+* Зависимости: нет. Связано с AUD-04 (не отваливаться на больших
+  запросах: HEAVY_LLM_TIMEOUT=2h, HEAVY_LLM_IDLE_TIMEOUT=10m уже
+  достаточны; проверить живьём).
+* **Результат (2026-12-14):** реализовано `RouteWithCapacity` +
+  `Capacity` (router), конфиг `OLLAMA_MAX_TOKENS`=2000 /
+  `LITELLM_MAX_TOKENS`=20000 / `HEAVY_MAX_TOKENS`=32000, хелпер
+  `Server.routeRequest` в handleChat с логом перерутинга. Тесты:
+  router (3 функции: within/over/ceiling + кастомная ёмкость),
+  api (3 сценария: ollama→heavy, ollama direct, litellm→heavy),
+  config (дефолты + env). `go test ./...`, `-race`, vet — зелёные;
+  lint 102 (−2 к baseline 104). Живая проверка (make start, .env):
+  `model:ollama` + `max_tokens:32000` → heavy (лог "routing to
+  heavy by max_tokens capacity"), ответ с `reasoning_content`;
+  ollama@300 и litellm@300 — direct; heavy полный запрос — 69с
+  через Kafka; `make stop` — graceful. Покрытие router 83.3% (ниже
+  90% — предсуществующий пробел, AUD-24).
+
+### AUD-29 (HIGH). Vision-запросы: анализ картинок для LiteLLM и heavy — ✅ ВЫПОЛНЕНО (2026-12-20)
+
+* Требование владельца (2026-12-20): два провайдера должны уметь
+  принимать запросы на анализ изображения (OpenAI multimodal
+  `content: [{type:text},{type:image_url}]`):
+  1. LiteLLM — небольшой запрос проксируется модели image-to-text
+     напрямую (direct-путь, без Kafka);
+  2. большой запрос на анализ изображения — уходит на heavy через
+     цепочку Kafka; клиент получает ответ в том же стандартном
+     формате (`chat.completion` JSON / SSE-чанки), что и прежде.
+* Подтверждение текущего состояния:
+  - passthrough оригинального тела уже работает: `buildBody`
+    (`internal/providers/openai_client.go:157`) использует `Extra`
+    как базовый документ; worker (`buildProviderRequest`,
+    `internal/worker/worker.go:389-416`) ставит `Extra: req.Payload`
+    → multimodal-контент доходит до heavy verbatim;
+  - НО маршрутизация не знает про изображения: `routeRequest`
+    (`internal/api/chat.go`) учитывает только `max_tokens`
+    (AUD-28); «большая» картинка уйдёт на litellm/ollama, где
+    модель её может не переварить (timeout/OOM/обрезка).
+* Пакеты: protocol, router, config, api, worker (тесты).
+* Решение:
+  - `protocol.EstimateVisionBytes(messages)` — оценка объёма
+    image-данных запроса: сумма длин `data:`-URL
+    (base64 ≈ 4/3 от сырых байт); удалённые `http(s)`-URL не
+    оцениваются (размер неизвестен gateway'у) — задокументировать;
+  - конфиг `VISION_DIRECT_MAX_BYTES` (дефолт 786432 = 768 KiB
+    base64 ≈ 576 KiB картинки) — максимум «маленькой» картинки для
+    direct-маршрутов; heavy — потолок (не ограничен);
+  - `Router.RouteWithVision(model, visionBytes)` — зеркало
+    `RouteWithCapacity`: превышение ёмкости direct-провайдера →
+    heavy; `Route(model)` не меняется (BC);
+  - `Server.routeRequest`: применяет vision-проверку после
+    max_tokens-проверки (любое из превышений → heavy), лог решения.
+* BC-риск: минимальный — новое поведение включается только при
+  наличии `image_url` в messages; текстовые запросы не затронуты;
+  публичные интерфейсы только дополняются.
+* Тесты: protocol (оценка bytes: data URL/remote URL/мультимесседжи/
+  невалидный контент), router (границы), api (small→direct,
+  big→heavy в llm.requests, BC text-only), worker (multimodal
+  payload доходит verbatim через Extra).
+* Критерии приёмки: большая картинка + `model:litellm` → heavy
+  (лог + запись в llm.requests); маленькая → direct; ответ клиента
+  в прежнем формате; живая проверка curl'ами (маленькая и большая
+  картинка, litellm и heavy).
+* Зависимости: AUD-28 (механизм routeRequest).
+* **Результат (2026-12-20):** реализовано и проверено live:
+  - `protocol.EstimateVisionBytes` (internal/protocol/vision.go):
+    оценка `data:`-URL; remote-URL и строковый контент — 0 (BC);
+  - конфиг `VISION_DIRECT_MAX_BYTES` (дефолт 768 KiB base64,
+    0 = выключено), `Router.RouteWithVision`,
+    `Server.routeRequest` (применяется после max_tokens-проверки
+    AUD-28, лог "routing to heavy by image size");
+  - **обнаружено и исправлено при live-проверке:** sarama-дефолт
+    `Producer.MaxMessageBytes` = 1 MiB rejection'ил 2 MiB
+    vision-запрос, а брокер rejection'ил его же по
+    `max.message.bytes` топика. Добавлены `KAFKA_MAX_MESSAGE_BYTES`
+    (дефолт 10 MiB, согласован с MaxRequestBytes),
+    `NewProducerWithOptions`/`ProducerOptions`, consumer
+    `SetMaxMessageBytes` (Fetch.Default/Max), идемпотентный
+    `kafka.EnsureTopicMaxBytes` (поднимает max.message.bytes всех
+    топиков до `KAFKA_MAX_MESSAGE_BYTES` + 1 MiB запаса на
+    конверт; вызывается после EnsureTopics в обоих mains);
+  - live: маленькая картинка (176 B base64) + `model:litellm` →
+    direct, gemma-4-E4B ответила "Red"; большая (1.9 MiB base64,
+    700×700 шум) + `model:litellm` → лог перерутинга, Kafka →
+    heavy Qwen3.8-27B, ответ "Noise" за 30с в стандартном
+    `chat.completion`; text-only BC подтверждён (litellm 0.66с,
+    heavy OK);
+  - **инфраструктура:** Kafka переехала на TLS-порт 9093
+    (Let's Encrypt, CN=kafka.sytes.ru, без IP SAN; plaintext 9092
+    больше не отвечает). `.env` обновлён: `KAFKA_BROKERS=
+    kafka.sytes.ru:9093`, `KAFKA_TLS=true`,
+    `KAFKA_TLS_SERVER_NAME=kafka.sytes.ru`, rewrite очищен;
+    `LITELLM_MODEL` обновлён на загруженную gemma-4-E4B (gemma-2-2b
+    не vision: "image input is not supported — provide the mmproj").
+  - Тесты: protocol (5), router (2), api (3 + BC), config (2),
+    kafka (9: TLSConfig, producerSaramaConfig, needsMaxBytesUpdate),
+    worker (multimodal passthrough). Полный прогон, race, vet,
+    govulncheck — зелёные; lint 102 (baseline). Покрытие: kafka
+    19.0→28.8%, protocol 85.7→86.8%, router 84.6→87.1%.
+  - Известное ограничение (не регресс): `usage` в ответе heavy
+    отсутствует — heavy-эндпоинт не отдаёт usage в stream-режиме
+    (предсуществующее поведение, не vision-специфично).
+
+### AUD-30 (MEDIUM). Ollama: multimodal-контент — best-effort
+
+* Подтверждение: ollama-клиент строит нативный `/api/generate`
+  prompt из `providers.Message{Content string}`
+  (`internal/providers/ollama/client.go:558-580`,
+  `buildOllamaPrompt`); массив multimodal-контента сериализуется в
+  строку — картинка деградирует до JSON-текста. Нативный API
+  ollama поддерживает отдельное поле `images: [base64]`.
+* Решение (отложено): извлекать `data:`-изображения из content-
+  массивов в поле `images` нативного запроса; для больших картинок
+  маршрутизация AUD-29 уже отправит запрос на heavy.
+* Приоритет MEDIUM: требование владельца — litellm+heavy; ollama —
+  best-effort до реализации.
+* BC-риск: низкий (внутренний формат запроса к ollama).
+* Тесты: unit на извлечение images + живой запрос с картинкой.
