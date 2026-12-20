@@ -383,7 +383,25 @@ gateway из `kilg` не смог забиндиться, запросы к :180
    попадут, пока не закоммичены и не запушены.
 4. Регресс-тест формы payload'а владельца добавлен:
    `TestChatJSONNonStreamingMultimodalHeavy` (internal/api).
-5. **Исправлен Makefile (2026-12-20, второй инцидент того же
+5. **Синхронизация clone'ов (2026-12-20, третий инцидент того же
+   класса):** работы сессии закоммичены в `kilg` (2dad590 код,
+   bbe35e1 Makefile, 0dacbc4 docs — плюс ранний 58831a5; все
+   четыре ждут `git push origin master` — из sandbox SSH-ключ
+   недоступен). `go-kilg` обновлён до 0dacbc4 через
+   `stash → pull <local-path> → pop`; конфликты (9 файлов)
+   разрешены в пользу `kilg` — его дерево оказалось надмножеством
+   stash'а (Stream-флаг CompletedPayload, JobInfo-результаты,
+   worker-модель §8/§9/§14/§21/§55 уже были в kilg). Хвосты
+   сохранены в go-kilg как незакоммиченные: ARCHITECTURE.md
+   (восстановлен; kilg удалил его в 3e9e6fe) и переименование
+   `test-coverage`→`test-cover` в Makefile. `.env` go-kilg
+   смёржен: Kafka TLS из kilg + litellm Inkling 10.0.0.150:3090
+   владельца (сейчас недоступен; альтернатива 31.28.27.171:8081
+   закомментирована в том же файле). Проверено: go-kilg build +
+   13/13 тестов; `make start` из go-kilg; запрос владельца
+   (без model, картинка, max_tokens 8000, stream:false) → один
+   JSON `chat.completion` за 50с.
+6. **Исправлен Makefile (2026-12-20, второй инцидент того же
    класса):** `start` сам останавливает прежние процессы gateway/
    worker (pgrep по имени бинарника — убивает и чужие clone'ы),
    ждёт их освобождения, пересобирает `build-mac`, запускает с
