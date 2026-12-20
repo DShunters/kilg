@@ -456,7 +456,7 @@ gateway из `kilg` не смог забиндиться, запросы к :180
 | AUD-28 | HIGH | [x] | — | Маршрутизация с учётом `max_tokens`-ёмкости (ollama 2000 / litellm 20000 / heavy 32000) — ✅ 2026-12-14: RouteWithCapacity+env, живая проверка: ollama@32000→heavy | Тесты router/api/config зелёные; lint 102 |
 | AUD-29 | HIGH | [x] | AUD-28 | Vision: ✅ 2026-12-20 — EstimateVisionBytes+RouteWithVision+KAFKA_MAX_MESSAGE_BYTES+EnsureTopicMaxBytes; live: small→litellm "Red", big 1.9MiB→heavy "Noise" 30с, BC text-only OK | Тесты protocol/router/api/config/kafka/worker; lint 102 |
 | AUD-30 | MEDIUM | [ ] | AUD-29 | Ollama: извлечение `data:`-картинок в нативное поле `images` (сейчас multimodal-контент сериализуется в строку prompt) | Unit-тесты + живой запрос с картинкой |
-| AUD-31 | HIGH | [ ] | AUD-29 | Видео: `ScanVideo` (MP4 mvhd + WebM EBML) + `VIDEO_DIRECT_MAX_SECONDS` (30) + `RouteWithVideo`; ≤30с→LiteLLM direct, >30с/неизвестно→heavy | Тесты protocol/config/router/api; живые curl'ы; README-примеры |
+| AUD-31 | HIGH | [x] | AUD-29 | Видео: ✅ 2026-12-20 — ScanVideo (MP4 mvhd v0/v1 + WebM EBML/TimecodeScale) + VIDEO_DIRECT_MAX_SECONDS(30) + RouteWithVideo; live: 45с→heavy "counter 8 to 44", 10с→Inkling direct "радужная полоса", webm OK | Тесты protocol(9)/config(3)/router(3)/api(4); lint 102; README-примеры |
 | AUD-25 | MEDIUM | [~] | — | Kafka TLS/SASL: ✅ TLS реализован 2026-12-20 (KAFKA_TLS/INSECURE/CA_FILE/SERVER_NAME, все клиенты + топик-лимиты); SASL — остаётся | Тесты kafka (9); live: gateway/worker по TLS к kafka.sytes.ru:9093 |
 
 ## Этап 2 — безопасность и стабильность

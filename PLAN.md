@@ -3260,7 +3260,7 @@ durable streaming
 * BC-риск: низкий (внутренний формат запроса к ollama).
 * Тесты: unit на извлечение images + живой запрос с картинкой.
 
-### AUD-31 (HIGH). Видео-запросы: анализ видео для LiteLLM и heavy
+### AUD-31 (HIGH). Видео-запросы: анализ видео для LiteLLM и heavy — ✅ ВЫПОЛНЕНО (2026-12-20)
 
 * Требование владельца (2026-12-20): аналог AUD-29 для видео —
   пользователь отправляет видео на анализ и получает описание;
@@ -3335,6 +3335,32 @@ durable streaming
   прежнем формате); полный прогон тестов/race/lint; README с
   примерами запросов.
 * Зависимости: AUD-28/AUD-29 (механизм routeRequest).
+* **Результат (2026-12-20):** реализовано `protocol.ScanVideo`
+  (MP4 moov/mvhd v0/v1 + WebM EBML Segment/Info/Duration с
+  TimecodeScale — эмпирически ffmpeg пишет Duration в units
+  scale 1 мс, не в нс; fallback для ns-muxer'ов), конфиг
+  `VIDEO_DIRECT_MAX_SECONDS` (дефолт 30),
+  `Router.RouteWithVideo`, третья проверка в `routeRequest`
+  (лог "routing to heavy by video duration"). Тесты: protocol
+  (9, включая реальный webm ffmpeg), config (3), router (3),
+  api (4: длинное→heavy, короткое→direct, неизвестное→heavy,
+  BC). Полный прогон/race/vet — зелёные; lint 102 (baseline).
+  README: раздел "Мультимодальные запросы" с таблицей
+  маршрутизации и curl-примерами. Живая проверка (go-kilg,
+  make start): видео 45с + `model:litellm` → лог перерутинга →
+  Kafka → heavy Qwen3.8-27B: "A digital counter increments from
+  8 to 44 over a color-bar test pattern" (60с, один
+  `chat.completion`); видео 10с + `model:litellm` → direct →
+  Inkling-2-Mini: "Цветной тест: внизу бежит радужная полоса,
+  а справа меняется цифровая цифра" (при max_tokens 800; при
+  50-100 токенов content пуст — reasoning съедает лимит,
+  поведение провайдера); webm 8с → direct → Inkling OK.
+  Инциденты при верификации (исправлены в тестах): EBML-размер
+  кодируется с маркерным битом (0x08 ≠ 0x88); MP4-атом в
+  тестовом хелпере содержал лишние 4 нулевых байта.
+  Известное поведение провайдеров (не баг gateway): Inkling не
+  включает reasoning_content в non-stream ответ; gemma-4-E4B
+  видео не поддерживает (только картинки).
 
 #### Примеры запросов (curl)
 
