@@ -210,49 +210,48 @@ run: build
 	@echo "LLM gateway and worker started - See /tmp/llmtest/gateway.log and /tmp/llmtest/worker.log"
 
 .PHONY: start
-start: build-mac ## Start LLM gateway and worker process
+start: build-mac ## Start LLM gateway and worker process (rebuild, restart, health-check)
 	@mkdir -p /tmp/llmtest
-	
-	@export KAFKA_BROKERS=kafka.llm.net:9092 \
-	KAFKA_ADDRESS_REWRITE=kafka.llm.net:9093=kafka.llm.net:9092 \
-	KAFKA_CONSUMER_START=earliest \
-	HTTP_ADDR=:18080 \
-        CONTEXT_WINDOW=8192 \
-        SSE_BUFFER_SIZE=1024 \
-	LOG_LEVEL=info \
-	OPENAI_BASE_URL=https://deep.llm.net/v1 \
-        OPENAI_MODEL=HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF:Q6_K_P \
-        OPENAI_KEY=mpQ \
-        OPENAI_MODEL=mock-model \
-        HEAVY_LLM_TIMEOUT=2h \
-        HEAVY_LLM_IDLE_TIMEOUT=10m \
-        HEAVY_WORKERS=2 \
-        HEAVY_MAX_RETRY=3 \
-        HEAVY_HEARTBEAT=30s \
-        LITELLM_URL=http://fast.llm.net:8081/v1 \
-        LITELLM_MODEL=/models/models/gemma-4-E4B/gemma-4-E4B-it-ultra-uncensored-heretic-Q2_K_XL.gguf \
-        LITELLM_API_KEY=mpQ \
-        LITELLM_TIMEOUT=5m \
-        OLLAMA_URL=http://ollama.llm.net:11434 \
-        OLLAMA_MODEL=llama3.2:3b-instruct-q4_K_M \
-        OLLAMA_EMBED_MODEL=nomic-embed-text:latest \
-        OLLAMA_API_KEY=ollama \
-        OLLAMA_TIMEOUT=5m \
-
+	@# Остановить прежние процессы (в т.ч. запущенные из других
+	@# clone'ов репозитория): иначе новый gateway не сможет
+	@# забиндиться и запросы продолжит обслуживать устаревший
+	@# бинарник (инцидент 2026-12-20: "stream": false игнорировался).
+	@pgrep -f '[/](gateway|worker)-kilg-(darwin|linux)-amd64$$' | xargs -r kill 2>/dev/null || true
+	@for i in $$(seq 1 20); do \
+		pgrep -f '[/](gateway|worker)-kilg-(darwin|linux)-amd64$$' >/dev/null 2>&1 || break; \
+		sleep 0.5; \
+	done
 	@test -f "$(ENV_FILE)" || { echo "Missing $(ENV_FILE)"; exit 1; }
-	@set -a; . "$(ENV_FILE)"; set +a; nohup $(BINARY_PATH_GATEWAY)-kilg-darwin-amd64 \
-		> /tmp/llmtest/gateway.log 2>&1 &
-	 
-	@export KAFKA_BROKERS=kafka.llm.net:9092 \
-	KAFKA_ADDRESS_REWRITE=kafka.llm.net:9093=kafka.llm.net:9092 \
-	KAFKA_CONSUMER_START=earliest \
-	WORKER_HTTP_ADDR=:18081 \
-	LOG_LEVEL=debug \
-        
-	@test -f "$(ENV_FILE)" || { echo "Missing $(ENV_FILE)"; exit 1; }
-	@set -a; . "$(ENV_FILE)"; set +a; nohup $(BINARY_PATH_WORKER)-kilg-darwin-amd64 \
-		> /tmp/llmtest/worker.log 2>&1 &
-
+	@# Окружение берётся только из $(ENV_FILE): source в той же
+	@# оболочке, где запускается бинарник.
+	@set -a; . "$(ENV_FILE)"; set +a; \
+		nohup $(BINARY_PATH_GATEWAY)-kilg-darwin-amd64 \
+			> /tmp/llmtest/gateway.log 2>&1 &
+	@set -a; . "$(ENV_FILE)"; set +a; \
+		nohup $(BINARY_PATH_WORKER)-kilg-darwin-amd64 \
+			> /tmp/llmtest/worker.log 2>&1 &
+	@# Health-check: адрес портов — из того же $(ENV_FILE).
+	@set -a; . "$(ENV_FILE)"; set +a; \
+		gw_port="$${HTTP_ADDR:-:18080}"; gw_port="$${gw_port#:}"; \
+		wk_port="$${WORKER_HTTP_ADDR:-:18081}"; wk_port="$${wk_port#:}"; \
+		for i in $$(seq 1 30); do \
+			curl -sf "http://127.0.0.1:$${gw_port}/ready" >/dev/null 2>&1 && break; \
+			sleep 1; \
+		done; \
+		if ! curl -sf "http://127.0.0.1:$${gw_port}/ready" >/dev/null 2>&1; then \
+			echo "ERROR: gateway not ready on :$${gw_port}; last gateway.log lines:"; \
+			tail -5 /tmp/llmtest/gateway.log; exit 1; \
+		fi; \
+		echo "LOG: gateway ready on :$${gw_port}"; \
+		for i in $$(seq 1 30); do \
+			curl -sf "http://127.0.0.1:$${wk_port}/health" >/dev/null 2>&1 && break; \
+			sleep 1; \
+		done; \
+		if ! curl -sf "http://127.0.0.1:$${wk_port}/health" >/dev/null 2>&1; then \
+			echo "ERROR: worker not ready on :$${wk_port}; last worker.log lines:"; \
+			tail -5 /tmp/llmtest/worker.log; exit 1; \
+		fi; \
+		echo "LOG: worker ready on :$${wk_port}"
 	@echo "LOG: LLM gateway and worker started - See /tmp/llmtest/gateway.log and /tmp/llmtest/worker.log"
 
 .PHONY: stop
@@ -269,7 +268,7 @@ kill:   ## Kill LLM gateway and worker process
 
 .PHONY: clean
 clean:
-	rm -rf $(PROJECT_BIN_GATEWAY) && rm -rf $(BINARY_PATH_WORKER)
+	rm -rf $(BINARY_PATH_GATEWAY) && rm -rf $(BINARY_PATH_WORKER)
 	rm -f coverage.out coverage.html
 	rm -f docs/swagger.json docs/swagger.yaml
 
