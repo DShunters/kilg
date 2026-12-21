@@ -159,9 +159,8 @@ curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
   10 MiB; 413 при превышении) — это же ограничение и для
   Kafka-сообщений (`KAFKA_MAX_MESSAGE_BYTES`, дефолт 10 MiB);
 - direct-модель LiteLLM должна поддерживать видео (модель
-  gemma-4-E4B на `ollama.example.com:8081` — только картинки; для
-  коротких видео нужна видео-совместимая модель, например
-  Inkling); heavy (Qwen3.8-27B) поддерживает и фото, и видео;
+  gemma-4-E4B только картинки; для коротких видео нужна видео-совместимая модель, 
+  например Inkling); heavy (Qwen3.8-27B) поддерживает и фото, и видео;
 - ollama-путь multimodal-контент пока сериализует в строку
   prompt (задача AUD-30).
 
@@ -202,7 +201,7 @@ Prometheus exposition. Каждый запрос коррелируется че
 PROVIDER_METRICS_ENABLED=true            # дефолт true; без targets — no-op
 PROVIDER_METRICS_INTERVAL=30s            # интервал скрейпа
 PROVIDER_METRICS_TIMEOUT=10s             # таймаут одного скрейпа
-PROVIDER_METRICS_TARGETS="heavy|https://heavy.example.com/metrics|heavy-api-key;litellm|http://litellm.example.com:9400/metrics"
+PROVIDER_METRICS_TARGETS="heavy|https://deep.llm.net/metrics|MEGASECRET1;litellm|http://fast.llm.net:9400/metrics|MEGASECRET2"
 ```
 
 Формат `PROVIDER_METRICS_TARGETS`: записи `provider|url|apiKey`
@@ -255,24 +254,25 @@ curl -sS http://127.0.0.1:18081/metrics | grep -E '^llm_|^kafka_'
 
 ```bash
 # heavy (llama.cpp) — требует Bearer-ключ (OPENAI_KEY)
-curl -sS https://heavy.example.com/metrics \
-  -H 'Authorization: Bearer heavy-api-key'
+curl -sS https://deep.llm.net/metrics \
+  -H 'Authorization: Bearer MEGASECRET1'
 
 # litellm GPU-экспортер (энергия/стоимость) — без авторизации
-curl -sS http://litellm.example.com:9400/metrics
+curl -sS http://fast.llm.net:9400/metrics
 
 # litellm llama.cpp — требует LITELLM_API_KEY (без ключа 401)
-curl -sS http://litellm.example.com:8090/metrics \
-  -H 'Authorization: Bearer litellm-api-key'
+curl -sS http://fast.llm.net:8090/metrics \
+  -H 'Authorization: Bearer MEGASECRET2'
 ```
 
 Чтобы llama.cpp самого litellm тоже попадал на `/metrics`
-gateway (метки `llamacpp:*{provider="litellm"}`), добавьте
-третью записью в `PROVIDER_METRICS_TARGETS` и перезапустите
-`make start`:
+gateway (метки `llamacpp:*{provider="litellm"}`), дополните
+`PROVIDER_METRICS_TARGETS` записями и перезапустите
+`make start`. Запись `heavy|https://deep.llm.net:9400/metrics`
+— заготовка: когда на хосте heavy появится GPU-экспортер:
 
 ```bash
-PROVIDER_METRICS_TARGETS="heavy|https://heavy.example.com/metrics|heavy-api-key;litellm|http://litellm.example.com:9400/metrics;litellm|http://litellm.example.com:8090/metrics|litellm-api-key"
+PROVIDER_METRICS_TARGETS="heavy|https://deep.llm.net:9400/metrics;heavy|https://deep.llm.net/metrics|MEGASECRET1;litellm|http://fast.llm.net:9400/metrics;litellm|http://fast.llm.net:8090/metrics|MEGASECRET2"
 ```
 
 Полезные метрики для дашбордов:

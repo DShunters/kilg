@@ -3229,10 +3229,10 @@ durable streaming
     `chat.completion`; text-only BC подтверждён (litellm 0.66с,
     heavy OK);
   - **инфраструктура:** Kafka переехала на TLS-порт 9093
-    (Let's Encrypt, CN=kafka.example.com, без IP SAN; plaintext 9092
+    (Let's Encrypt, CN=kafka.llm.net, без IP SAN; plaintext 9092
     больше не отвечает). `.env` обновлён: `KAFKA_BROKERS=
-    kafka.example.com:9093`, `KAFKA_TLS=true`,
-    `KAFKA_TLS_SERVER_NAME=kafka.example.com`, rewrite очищен;
+    kafka.llm.net:9093`, `KAFKA_TLS=true`,
+    `KAFKA_TLS_SERVER_NAME=kafka.llm.net`, rewrite очищен;
     `LITELLM_MODEL` обновлён на загруженную gemma-4-E4B (gemma-2-2b
     не vision: "image input is not supported — provide the mmproj").
   - Тесты: protocol (5), router (2), api (3 + BC), config (2),
@@ -3270,7 +3270,7 @@ durable streaming
   (`chat.completion` JSON / SSE).
 * Эмпирические данные (2026-12-20, ffmpeg testsrc 320x240,
   10с/45с, H.264):
-  - heavy (`heavy.example.com`, Qwen3.8-27B IQ4_XS, capabilities
+  - heavy (`deep.llm.net`, Qwen3.8-27B IQ4_XS, capabilities
     `multimodal`) **нативно принимает**
     `{"type":"video_url","video_url":{"url":"data:video/mp4;base64,...}}`
     — модель описала testsrc-паттерн (цветные полосы, круг,
@@ -3278,9 +3278,9 @@ durable streaming
   - `{"type":"video","video":"data:..."}` → 400
     `unsupported content[].type` (не поддерживается ни там, ни
     там);
-  - litellm gemma-4-E4B (`ollama.example.com:8081`) → 400 на video_url
+  - litellm gemma-4-E4B (`ollama.llm.net:8081`) → 400 на video_url
     (видео не поддерживает; только картинки); litellm Inkling
-    (`litellm.example.com:3090`, владелец) — недоступен в момент
+    (`fast.llm.net:3090`, владелец) — недоступен в момент
     проверки, по словам владельца держит видео до 30с;
   - worker-пATH не требует изменений: `Extra`-passthrough
     доставляет video-части verbatim (как и для картинок).
@@ -3403,7 +3403,7 @@ durable streaming
 * Диагностика: `Net.WriteTimeout = Net.ReadTimeout =
   Producer.Timeout = 30с` (producer.go); каждая попытка записи
   45 МБ по TLS не укладывается в 30с (uplink до
-  kafka.example.com < 1.5 МБ/с), `Producer.Retry.Max = 10` →
+  kafka.llm.net < 1.5 МБ/с), `Producer.Retry.Max = 10` →
   10 × 30с + backoff ≈ 317с — ровно наблюдаемое время.
   Прямое доказательство: 18 МБ сообщение проходит, 45 МБ — нет.
 * Исправление: `KAFKA_REQUEST_TIMEOUT` (дефолт 30с, BC) →
@@ -3420,7 +3420,7 @@ durable streaming
 
 * Симптом: tiger.mp4 (33.5 МБ) + `model:litellm` →
   `502 provider request: ... context deadline exceeded`.
-* Диагностика: litellm (litellm.example.com:8090) жив (текст 0.8с);
+* Диагностика: litellm (fast.llm.net:8090) жив (текст 0.8с);
   13 МБ видео обрабатывает за 43с; у пользователя стоял
   `LITELLM_TIMEOUT=1m` — для 45 МБ тела (пропорционально
   ~2-4 мин) не хватало. Сам скрипт video-request.sh не при чём:
@@ -3458,7 +3458,7 @@ durable streaming
     middleware `withAuth` уже существовал, `/metrics` был в
     `isPublicEndpoint` — исключён); `/health`, `/ready`,
     `/v1/health` и worker `:18081` остаются открытыми;
-  - heavy: GPU-метрик пока нет (на `heavy.example.com/metrics`
+  - heavy: GPU-метрик пока нет (на `deep.llm.net/metrics`
     только `llamacpp:*`, 0 `nvidia_gpu_*`) — владелец решил
     пока ограничиться llama.cpp-метриками heavy;
   - litellm: добавлена вторая запись target — llama.cpp

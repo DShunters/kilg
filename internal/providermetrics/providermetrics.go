@@ -4,9 +4,9 @@
 //
 // Источники (плейсхолдеры; реальные значения — в .env):
 //
-//   - heavy (llama.cpp): https://heavy.example.com/metrics,
+//   - heavy (llama.cpp): https://deep.llm.net/metrics,
 //     метрики `llamacpp:*`, требует Bearer-ключ;
-//   - litellm GPU-экспортер: http://litellm.example.com:9400/metrics,
+//   - litellm GPU-экспортер: http://fast.llm.net:9400/metrics,
 //     метрики `nvidia_gpu_*` (энергия и стоимость), без
 //     авторизации.
 //

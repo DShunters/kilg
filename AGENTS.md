@@ -77,11 +77,13 @@ Kafka Interference LLM Gateway - Kafka-backed gateway for routing chat completio
 * **Реальные значения живут только в `.env`** (gitignored) и в
   будущем `secrets.env` (AUD-36): API-ключи провайдеров, брокеры
   Kafka, TLS server name, реальные хостнеймы/IP.
-* **В коммитимой документации и примерах — плейсхолдеры:**
-  хосты провайдеров — `heavy.example.com`, `litellm.example.com`,
-  `ollama.example.com`, `kafka.example.com`; API-ключи —
-  `heavy-api-key`, `litellm-api-key`; клиентский токен — `mp123`
-  (демо-токен, в примерах допустим).
+* **В коммитимой документации и примерах — плейсхолдеры**
+  (единая схема `*.llm.net`, согласована с владельцем
+  2026-12-21): хосты — `deep.llm.net` (heavy),
+  `fast.llm.net` (litellm), `ollama.llm.net`, `kafka.llm.net`;
+  API-ключи — `MEGASECRET1` (heavy), `MEGASECRET2` (litellm);
+  клиентский токен — `mp123` (демо-токен, в примерах допустим).
+  Реальные значения — только в `.env`.
 * **Новые реальные идентификаторы из живой среды добавляй в
   `.env`, а не в документацию.** Нужен реальный хост в примере —
   подставь плейсхолдер.
