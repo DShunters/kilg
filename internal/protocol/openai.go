@@ -228,6 +228,17 @@ type Usage struct {
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
 	TotalTokens      int `json:"total_tokens"`
+	// ReasoningTokens — опционально, AUD-34: часть
+	// провайдеров репортит reasoning-токены плоским полем
+	// (llama.cpp пока не репортит — см. CompletionTokensDetails).
+	ReasoningTokens int `json:"reasoning_tokens,omitempty"`
+	// CompletionTokensDetails — формат OpenAI/vLLM (AUD-34).
+	CompletionTokensDetails *CompletionTokensDetails `json:"completion_tokens_details,omitempty"`
+}
+
+// CompletionTokensDetails — детали completion-токенов (AUD-34).
+type CompletionTokensDetails struct {
+	ReasoningTokens int `json:"reasoning_tokens,omitempty"`
 }
 
 // ChatChunk is a streaming OpenAI-compatible chunk.

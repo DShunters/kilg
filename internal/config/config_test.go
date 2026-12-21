@@ -335,3 +335,61 @@ func TestLoadKafkaRequestTimeout(t *testing.T) {
 			cfg.KafkaRequestTimeout)
 	}
 }
+
+func TestProviderMetricsDefaults(t *testing.T) {
+	// AUD-34: дефолты.
+	cfg := Default()
+
+	if !cfg.ProviderMetricsEnabled ||
+		cfg.ProviderMetricsInterval != 30*time.Second ||
+		cfg.ProviderMetricsTimeout != 10*time.Second ||
+		cfg.KafkaLagInterval != 15*time.Second {
+		t.Errorf("defaults wrong: %+v", cfg)
+	}
+}
+
+func TestLoadProviderMetrics(t *testing.T) {
+	keys := []string{
+		"PROVIDER_METRICS_ENABLED",
+		"PROVIDER_METRICS_INTERVAL",
+		"PROVIDER_METRICS_TIMEOUT",
+		"PROVIDER_METRICS_TARGETS",
+		"KAFKA_LAG_INTERVAL",
+	}
+
+	old := map[string]string{}
+
+	for _, k := range keys {
+		old[k] = os.Getenv(k)
+		defer os.Setenv(k, old[k])
+	}
+
+	os.Setenv("PROVIDER_METRICS_ENABLED", "false")
+	os.Setenv("PROVIDER_METRICS_INTERVAL", "60s")
+	os.Setenv("KAFKA_LAG_INTERVAL", "0")
+	os.Setenv("PROVIDER_METRICS_TARGETS",
+		"heavy|https://ex/metrics|key1;litellm|http://10.0.0.1:9400/metrics")
+
+	cfg := Load()
+
+	if cfg.ProviderMetricsEnabled {
+		t.Error("enabled must be false")
+	}
+
+	if cfg.ProviderMetricsInterval != 60*time.Second {
+		t.Errorf("interval = %v", cfg.ProviderMetricsInterval)
+	}
+
+	if cfg.KafkaLagInterval != 0 {
+		t.Errorf("lag interval = %v, want 0", cfg.KafkaLagInterval)
+	}
+
+	if len(cfg.ProviderMetricsTargets) != 2 {
+		t.Fatalf("targets = %+v", cfg.ProviderMetricsTargets)
+	}
+
+	if cfg.ProviderMetricsTargets[0].APIKey != "key1" ||
+		cfg.ProviderMetricsTargets[1].Provider != "litellm" {
+		t.Errorf("targets wrong: %+v", cfg.ProviderMetricsTargets)
+	}
+}

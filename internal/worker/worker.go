@@ -541,6 +541,14 @@ func (w *Worker) runOnce(
 	if w.metrics != nil {
 		w.metrics.RequestsActive.Inc()
 		defer w.metrics.RequestsActive.Dec()
+
+		// AUD-34: время в очереди = от постановки в gateway
+		// (CreatedAt) до старта генерации на worker'е.
+		if !req.CreatedAt.IsZero() {
+			w.metrics.QueueDur.
+				WithLabelValues(req.Provider).
+				Observe(time.Since(req.CreatedAt).Seconds())
+		}
 	}
 
 	startedAt := time.Now().UTC()
@@ -847,6 +855,21 @@ func (w *Worker) observeTokens(usage json.RawMessage) {
 		Add(float64(u.TotalTokens))
 
 	w.metrics.OutputTokens.Add(float64(u.CompletionTokens))
+
+	// AUD-34: reasoning-токены — если провайдер их репортит.
+	// Текущие провайдеры (llama.cpp heavy, Inkling litellm) не
+	// репортят; счётчик начнёт наполняться при поддержке
+	// провайдером (плоское поле или completion_tokens_details).
+	reasoning := u.ReasoningTokens
+
+	if d := u.CompletionTokensDetails; d != nil &&
+		d.ReasoningTokens > 0 {
+		reasoning = d.ReasoningTokens
+	}
+
+	if reasoning > 0 {
+		w.metrics.ReasoningTokens.Add(float64(reasoning))
+	}
 }
 
 // publishEvent writes an event to llm.events.

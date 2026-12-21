@@ -165,6 +165,55 @@ curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
 - ollama-путь multimodal-контент пока сериализует в строку
   prompt (задача AUD-30).
 
+### Observability: метрики (AUD-34)
+
+Gateway (`:18080/metrics`) и worker (`:18081/metrics`) отдают
+Prometheus exposition. Каждый запрос коррелируется через
+`request_id` (ULID): он присутствует во всех структурированных
+логах жизненного цикла (маршрутизация, постановка в очередь,
+старт/завершение на worker'е), в jobs store и в SSE id событий.
+Метрики агрегированы (request_id намеренно НЕ метка —
+кардинальность).
+
+Метрики gateway/worker:
+
+| метрика | тип | где пишется |
+|---------|-----|-------------|
+| `llm_requests_total{provider,status}` | counter | gateway |
+| `llm_requests_active` | gauge | worker |
+| `llm_requests_failed_total{provider}` | counter | gateway |
+| `llm_queue_duration_seconds{provider}` | histogram | worker (от CreatedAt до старта генерации) |
+| `llm_generation_duration_seconds{provider}` | histogram | worker |
+| `llm_tokens_total{type}` | counter | worker |
+| `llm_reasoning_tokens_total` | counter | worker (когда провайдер репортит reasoning-токены; llama.cpp/Inkling пока нет) |
+| `llm_output_tokens_total` | counter | worker |
+| `kafka_publish_total{topic,result}` / `kafka_publish_errors_total{topic}` | counter | gateway и worker |
+| `kafka_consumer_lag{topic,partition}` | gauge | worker (KAFKA_LAG_INTERVAL, дефолт 15с) |
+| `llm_client_disconnects_total` | counter | gateway |
+| `llm_reconnects_total` | counter | gateway |
+| `llm_replayed_events_total` | counter | gateway |
+
+Метрики провайдеров (AUD-34): gateway фоново скрейпит endpoints
+метрик провайдеров и ре-экспонирует их на своём `/metrics` с
+добавленной меткой `provider` (имена метрик провайдеров не
+меняются — `llamacpp:*`, `nvidia_gpu_*`). Настройка:
+
+```bash
+PROVIDER_METRICS_ENABLED=true            # дефолт true; без targets — no-op
+PROVIDER_METRICS_INTERVAL=30s            # интервал скрейпа
+PROVIDER_METRICS_TIMEOUT=10s             # таймаут одного скрейпа
+PROVIDER_METRICS_TARGETS=heavy|https://50.tk1tez.online/metrics|koi3la2Hae8aeFee;litellm|http://10.0.2.253:9400/metrics|
+```
+
+Формат `PROVIDER_METRICS_TARGETS`: записи `provider|url|apiKey`
+через `;` (apiKey необязателен; несколько URL одного провайдера —
+несколько записей). Собственные метрики скрапера:
+`provider_metrics_up{provider,url}`,
+`provider_metrics_scrape_errors_total{provider,url}`,
+`provider_metrics_last_scrape_timestamp_seconds{provider,url}`.
+Ошибки скрейпа не прерывают gateway: последний снимок провайдера
+сохраняется, `up=0` сигнализирует устаревание.
+
 
 ## Gateway
 

@@ -140,6 +140,27 @@ func main() {
 	consumer.SetMaxMessageBytes(cfg.KafkaMaxMessageBytes)
 	consumer.SetRequestTimeout(cfg.KafkaRequestTimeout)
 
+	// AUD-34: экспортер consumer lag (KAFKA_LAG_INTERVAL=0
+	// выключает).
+	if cfg.KafkaLagInterval > 0 {
+		lagExp, lerr := kafka.NewLagExporter(
+			cfg.KafkaBrokers,
+			cfg.KafkaAddressRewrite,
+			kafkaTLS(cfg),
+			cfg.KafkaWorkerGroup,
+			[]string{cfg.KafkaRequestTopic},
+			metrics.ConsumerLag,
+			log,
+		)
+
+		if lerr != nil {
+			log.Warn("lag exporter init failed", "err", lerr)
+		} else {
+			go lagExp.Run(ctx, cfg.KafkaLagInterval)
+			defer lagExp.Close()
+		}
+	}
+
 	go func() {
 		log.Info(
 			"worker HTTP server listening",

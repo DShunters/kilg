@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kafka-llm-gateway/gateway/internal/providermetrics"
 )
 
 // Config holds all configuration for the gateway and worker processes.
@@ -44,6 +46,14 @@ type Config struct {
 	// (AUD-32); дефолта 30с не хватает на запись больших видео-
 	// сообщений (45 МБ > 1.5 МБ/с uplink).
 	KafkaRequestTimeout time.Duration
+	// KafkaLagInterval — интервал экспорта consumer lag
+	// (AUD-34); 0 = выключено.
+	KafkaLagInterval time.Duration
+	// ProviderMetrics* — скрейпер метрик провайдеров (AUD-34).
+	ProviderMetricsEnabled  bool
+	ProviderMetricsInterval time.Duration
+	ProviderMetricsTimeout  time.Duration
+	ProviderMetricsTargets  []providermetrics.Target
 
 	// Kafka TLS (AUD-25).
 	KafkaTLS           bool   // включить TLS к брокерам
@@ -107,8 +117,12 @@ func Default() Config {
 		KafkaConsumerStart:  "latest",
 		KafkaAddressRewrite: "",
 
-		KafkaMaxMessageBytes: 10 << 20, // 10 MiB, как MaxRequestBytes
-		KafkaRequestTimeout:  30 * time.Second,
+		KafkaMaxMessageBytes:    10 << 20, // 10 MiB, как MaxRequestBytes
+		KafkaRequestTimeout:     30 * time.Second,
+		KafkaLagInterval:        15 * time.Second,
+		ProviderMetricsEnabled:  true,
+		ProviderMetricsInterval: 30 * time.Second,
+		ProviderMetricsTimeout:  10 * time.Second,
 
 		HeavyBaseURL:   "https://deep.llm.net/v1",
 		HeavyModel:     "HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF:Q6_K_P",
@@ -169,6 +183,24 @@ func Load() Config {
 	c.KafkaAddressRewrite = getEnv("KAFKA_ADDRESS_REWRITE", c.KafkaAddressRewrite)
 	c.KafkaMaxMessageBytes = getBytes("KAFKA_MAX_MESSAGE_BYTES", c.KafkaMaxMessageBytes)
 	c.KafkaRequestTimeout = getDuration("KAFKA_REQUEST_TIMEOUT", c.KafkaRequestTimeout)
+	c.KafkaLagInterval = getDuration("KAFKA_LAG_INTERVAL", c.KafkaLagInterval)
+	c.ProviderMetricsEnabled = getBool("PROVIDER_METRICS_ENABLED", c.ProviderMetricsEnabled)
+	c.ProviderMetricsInterval = getDuration("PROVIDER_METRICS_INTERVAL", c.ProviderMetricsInterval)
+	c.ProviderMetricsTimeout = getDuration("PROVIDER_METRICS_TIMEOUT", c.ProviderMetricsTimeout)
+
+	targets, targetWarnings := providermetrics.ParseTargets(
+		os.Getenv("PROVIDER_METRICS_TARGETS"),
+	)
+
+	for _, w := range targetWarnings {
+		warnBadEnv(
+			"PROVIDER_METRICS_TARGETS",
+			os.Getenv("PROVIDER_METRICS_TARGETS"),
+			errors.New(w),
+		)
+	}
+
+	c.ProviderMetricsTargets = targets
 	c.KafkaTLS = getBool("KAFKA_TLS", c.KafkaTLS)
 	c.KafkaTLSInsecure = getBool("KAFKA_TLS_INSECURE", c.KafkaTLSInsecure)
 	c.KafkaTLSCAFile = getEnv("KAFKA_TLS_CA_FILE", c.KafkaTLSCAFile)

@@ -147,7 +147,10 @@ func (s *Server) handleCancelJob(w http.ResponseWriter, r *http.Request) {
 		ev.Provider = j.Provider
 		ev.Model = j.Model
 		if b, merr := json.Marshal(ev); merr == nil {
-			_ = s.producer.Publish(r.Context(), s.topics.Events, id, b)
+			s.observePublish(
+				s.topics.Events,
+				s.producer.Publish(r.Context(), s.topics.Events, id, b),
+			)
 		}
 	}
 

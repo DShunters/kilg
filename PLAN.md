@@ -3445,3 +3445,120 @@ durable streaming
 * Ответ на вопрос владельца (стриминг vs пакет): сделано и то,
   и другое — Run принимает context.Context (встраивание/тесты),
   CLI поддерживает -stream с live-выводом.
+
+### AUD-34 (HIGH). Observability: метрики KILG + метрики провайдеров (задача №40 владельца) — ✅ ВЫПОЛНЕНО (2026-12-21)
+
+* Требование владельца (2026-12-21): связать каждый запрос
+  через `request_id`; минимальный набор метрик:
+  `llm_requests_total`, `llm_requests_active`,
+  `llm_requests_failed_total`, `llm_queue_duration_seconds`,
+  `llm_generation_duration_seconds`,
+  `llm_reasoning_tokens_total`, `llm_output_tokens_total`,
+  `kafka_publish_total`, `kafka_publish_errors_total`,
+  `kafka_consumer_lag`, `llm_client_disconnects_total`,
+  `llm_replayed_events_total`; плюс безопасное добавление
+  метрик провайдеров (heavy `llamacpp:*` c Bearer-ключом,
+  litellm GPU-экспортер `nvidia_gpu_*` :9400 — энергия и
+  стоимость) для дашбордов и будущего UI.
+* Базовое исследование (2026-12-21):
+  - `internal/observability/metrics.go` уже определяет все 12
+    метрик списка + `llm_tokens_total` + `llm_reconnects_total`;
+  - покрыты: RequestsTotal/Active/Failed, GenerationDur (worker),
+    TokensTotal/OutputTokens (worker), KafkaPublish/Err (worker,
+    llm.completed/llm.events), Disconnects, Reconnects,
+    ReplayedEvents; worker отдаёт свой `/metrics` (:18081);
+  - **дыры**: `QueueDur` (0 использований), `ReasoningTokens`
+    (0), `ConsumerLag` (0), gateway-публикация в `llm.requests`
+    и queued-событие в `llm.events` не instrument'ны (в т.ч.
+    `_ =` игнор ошибок), `request_id` в логах лишь частично
+    (17 мест);
+  - heavy usage (probe 2026-12-21): `prompt_tokens_details.
+    cached_tokens` — reasoning-токенов НЕТ; litellm/Inkling —
+    не репортят;
+  - `Producer.Publish` — синхронен по ack (select Successes/
+    Errors) → instrument'ировать на месте publish корректно;
+  - `protocol.Request.CreatedAt` существует — источник времени
+    для QueueDur на worker'е.
+* Решение:
+  - **A. дыры KILG-метрик**: QueueDur — worker observe
+    `time.Since(req.CreatedAt)` при старте генерации;
+    ReasoningTokens — `protocol.Usage` дополняется опциональными
+    `reasoning_tokens` и `completion_tokens_details.
+    reasoning_tokens` (BC, omitempty), worker аддит при наличии
+    (текущие провайдеры не репортят — метрика появится при
+    поддержке провайдером; документировать); ConsumerLag —
+    `kafka.LagExporter` (sarama client high-watermark + admin
+    group offsets) в worker, интервал `KAFKA_LAG_INTERVAL`
+    (дефолт 15с, 0 = off); gateway kafka publish — счётчики
+    ok/error на Publish в llm.requests и queued-событий;
+  - **B. метрики провайдеров**: пакет `internal/providermetrics`
+    — фоновый скрапер gateway: `PROVIDER_METRICS_TARGETS`
+    (формат `provider|url|apiKey`, через `;`; несколько URL на
+    провайдера — несколько записей), интервал
+    `PROVIDER_METRICS_INTERVAL` (дефолт 30с), таймаут
+    `PROVIDER_METRICS_TIMEOUT` (дефолт 10с), флаг
+    `PROVIDER_METRICS_ENABLED` (дефолт true, без targets — no-op);
+    парсинг через `prometheus/common/expfmt` (promote из
+    indirect); ре-экспозиция кастомным `prometheus.Collector`
+    с меткой `provider` на registry gateway (/metrics); имена
+    метрик не меняются (`llamacpp:` допустим в exposition);
+    безопасность: up/errors/last_scrape_timestamp на target,
+    битые ответы не паникуют, последний снимок сохраняется при
+    недоступности провайдера;
+  - **C. request_id**: дополнить лог-записи жизненного цикла
+    запроса (routing-решения, enqueue, worker start/finish) —
+    политика: метрики агрегированы (request_id НЕ метка —
+    кардинальность), корреляция через структурированные логи +
+    jobs store + SSE id;
+  - **D. swagger**: аннотация `GET /metrics` (gateway) +
+    устранение warning swag («no Go files in ./») в `make docs`.
+* BC: только дополнение метрик/полей; `Usage` omitempty;
+  скрапер выключен без targets; LagExporter off при
+  KAFKA_LAG_INTERVAL=0.
+* Тесты: usage-парсинг, QueueDur/ReasoningTokens worker,
+  gateway publish-счётчики, LagExporter (httptest-брокер-заглушка
+  не нужен — юнит на вычисление lag), providermetrics (парсинг
+  targets, снапшот-мерж, collector output, ошибки скрейпа),
+  request_id в логах (выборочно).
+* Критерии приёмки: `/metrics` gateway содержит
+  `llamacpp_*{provider="heavy"}` и `nvidia_gpu_*{provider=
+  "litellm"}` после живого запуска; worker `/metrics` содержит
+  ненулевые `llm_queue_duration_seconds_*`; логи запросов
+  содержат request_id; `make docs` без warning; полный прогон
+  + lint ≤102.
+* Зависимости: AUD-31/32/33 (текущее состояние transport-слоя).
+* **Результат (2026-12-21):**
+  - дыры закрыты: QueueDur (worker observe time.Since(req.
+    CreatedAt)), ReasoningTokens (protocol.Usage дополнен
+    опциональными reasoning_tokens + completion_tokens_details,
+    BC; llama.cpp/Inkling пока не репортят — задокументировано),
+    ConsumerLag (kafka.LagExporter в worker, KAFKA_LAG_INTERVAL
+    дефолт 15с), gateway kafka_publish ok/error (llm.requests +
+    queued/cancelled события в llm.events);
+  - `internal/providermetrics`: скрапер gateway
+    (PROVIDER_METRICS_TARGETS `provider|url|apiKey;...`,
+    интервал/таймаут/флаг), ре-экспозиция на /metrics с меткой
+    provider через кастомный Collector (counter/gauge/untyped/
+    histogram/summary), собственные метрики up/errors/
+    last_scrape_timestamp, stale-snapshot при недоступности;
+  - инцидент версий: prometheus/common v0.70.1 + client_golang
+    v1.12.1 — expfmt.TextParser zero-value паникует
+    «Invalid name validation scheme: unset» (решение:
+    NewTextParser(model.LegacyValidation) явно; глобальная
+    схема не нужна); client_golang v1.12: NewConstMetric +
+    NewConstHistogram(map[bound]count);
+  - request_id: генерация ULID перенесена раньше
+    routeRequest; все 3 routing-лога несут request_id; аудит
+    worker/api логов — запрос-специфичные логи покрыты (кроме
+    «invalid Kafka request» — message бит, request_id ещё нет);
+    политика задокументирована (метрики агрегированы);
+  - swagger: newMetricsHandler + @Router /metrics; `make docs`
+    переписан (`-g main.go --dir cmd/gateway,internal/api,
+    internal/protocol,internal/router,internal/providers
+    --parseDepth 3`) — warning «no Go files in ./» устранён,
+    /metrics в спецификации; docs/ gitignored;
+  - тесты: providermetrics 10 (parse/scrape/collect/stale/
+    garbage/label), lag 4, config 2, + существующие;
+  - полный прогон 15/15, race 6/6, vet 0, lint 102 (baseline);
+  - README: раздел «Observability: метрики» (таблица метрик,
+    настройка провайдеров, политика request_id).

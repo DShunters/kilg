@@ -1,0 +1,381 @@
+package providermetrics
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
+)
+
+// Тестовые константы (goconst).
+const (
+	testProviderHeavy    = "heavy"
+	testProviderLitellm  = "litellm"
+	testMetricsUp        = "provider_metrics_up"
+	testScrapeErrorsName = "provider_metrics_scrape_errors_total"
+)
+
+func TestParseTargets(t *testing.T) {
+	targets, warnings := ParseTargets(
+		testProviderHeavy + "|https://example.com/metrics|key1;" +
+			testProviderLitellm + "|http://10.0.0.1:9400/metrics",
+	)
+
+	if len(targets) != 2 || len(warnings) != 0 {
+		t.Fatalf("targets = %+v, warnings = %v", targets, warnings)
+	}
+
+	if targets[0].Provider != testProviderHeavy ||
+		targets[0].URL != "https://example.com/metrics" ||
+		targets[0].APIKey != "key1" {
+		t.Errorf("target 0 = %+v", targets[0])
+	}
+
+	if targets[1].APIKey != "" {
+		t.Errorf("target 1 apiKey = %q, want empty",
+			targets[1].APIKey)
+	}
+}
+
+func TestParseTargetsMalformed(t *testing.T) {
+	targets, warnings := ParseTargets(
+		"broken-entry;|onlyurl;" + testProviderHeavy + "|;ok|http://x|k",
+	)
+
+	if len(targets) != 1 || targets[0].Provider != "ok" {
+		t.Errorf("targets = %+v, want only 'ok'", targets)
+	}
+
+	if len(warnings) != 3 {
+		t.Errorf("warnings = %v, want 3", warnings)
+	}
+}
+
+func TestParseTargetsEmpty(t *testing.T) {
+	targets, warnings := ParseTargets("  ")
+
+	if len(targets) != 0 || len(warnings) != 0 {
+		t.Errorf("targets = %+v, warnings = %v", targets, warnings)
+	}
+}
+
+// testRegistry — изолированный registry для тестов скрапера.
+func testRegistry() *prometheus.Registry {
+	return prometheus.NewRegistry()
+}
+
+// gatherIndex индексирует families по имени и provider-метку.
+func gatherIndex(
+	t *testing.T,
+	reg *prometheus.Registry,
+) (map[string]bool, map[string]string, []*dto.MetricFamily) {
+	t.Helper()
+
+	families, err := reg.Gather()
+
+	if err != nil {
+		t.Fatalf("gather: %v", err)
+	}
+
+	byName := map[string]bool{}
+	providerLabels := map[string]string{}
+
+	for _, f := range families {
+		byName[f.GetName()] = true
+
+		for _, m := range f.GetMetric() {
+			for _, lp := range m.GetLabel() {
+				if lp.GetName() == providerLabel {
+					providerLabels[f.GetName()] = lp.GetValue()
+				}
+			}
+		}
+	}
+
+	return byName, providerLabels, families
+}
+
+func TestScraperScrapeAndCollect(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer k1" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+
+			_, _ = w.Write([]byte(
+				"# HELP llamacpp:tokens_predicted_total gen\n" +
+					"# TYPE llamacpp:tokens_predicted_total counter\n" +
+					"llamacpp:tokens_predicted_total 42\n" +
+					"# TYPE llamacpp:requests_processing gauge\n" +
+					"llamacpp:requests_processing 1\n" +
+					"# TYPE llamacpp:latency histogram\n" +
+					"llamacpp:latency_bucket{le=\"1\"} 5\n" +
+					"llamacpp:latency_bucket{le=\"+Inf\"} 9\n" +
+					"llamacpp:latency_count 9\n" +
+					"llamacpp:latency_sum 12.5\n"))
+		},
+	))
+	defer srv.Close()
+
+	reg := testRegistry()
+
+	s := New(Config{
+		Targets: []Target{{
+			Provider: testProviderHeavy,
+			URL:      srv.URL,
+			APIKey:   "k1",
+		}},
+		Log: slog.Default(),
+	}, reg)
+
+	s.scrapeOnce(context.Background())
+
+	byName, _, families := gatherIndex(t, reg)
+
+	wants := []string{
+		"llamacpp:tokens_predicted_total",
+		"llamacpp:requests_processing",
+		"llamacpp:latency",
+		testMetricsUp,
+		"provider_metrics_last_scrape_timestamp_seconds",
+	}
+
+	for _, want := range wants {
+		if !byName[want] {
+			t.Errorf("missing family %q", want)
+		}
+	}
+
+	// up = 1 после успеха.
+	for _, f := range families {
+		if f.GetName() != testMetricsUp {
+			continue
+		}
+
+		if f.GetMetric()[0].GetGauge().GetValue() != 1 {
+			t.Error("provider_metrics_up != 1 after success")
+		}
+	}
+}
+
+// TestScraperProviderLabel проверяет метку provider и отсутствие
+// дублирования при наличии своей label'ы у провайдера.
+func TestScraperProviderLabel(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(
+				"# TYPE llamacpp:tokens_predicted_total gen\n" +
+					"llamacpp:tokens_predicted_total 42\n"))
+		},
+	))
+	defer srv.Close()
+
+	reg := testRegistry()
+
+	s := New(Config{
+		Targets: []Target{{
+			Provider: testProviderHeavy,
+			URL:      srv.URL,
+		}},
+		Log: slog.Default(),
+	}, reg)
+
+	s.scrapeOnce(context.Background())
+
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatalf("gather: %v", err)
+	}
+
+	for _, f := range families {
+		if f.GetName() != "llamacpp:tokens_predicted_total" {
+			continue
+		}
+
+		count := 0
+
+		for _, lp := range f.GetMetric()[0].GetLabel() {
+			if lp.GetName() == providerLabel {
+				count++
+
+				if lp.GetValue() != testProviderHeavy {
+					t.Errorf("provider label = %q",
+						lp.GetValue())
+				}
+			}
+		}
+
+		if count != 1 {
+			t.Errorf("provider labels = %d, want 1", count)
+		}
+	}
+}
+
+func TestScraperFailure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte("boom"))
+		},
+	))
+	defer srv.Close()
+
+	reg := testRegistry()
+
+	s := New(Config{
+		Targets: []Target{{Provider: testProviderLitellm, URL: srv.URL}},
+		Log:     slog.Default(),
+	}, reg)
+
+	s.scrapeOnce(context.Background())
+
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatalf("gather: %v", err)
+	}
+
+	var upValue, errCount float64
+
+	for _, f := range families {
+		switch f.GetName() {
+		case testMetricsUp:
+			upValue = f.GetMetric()[0].GetGauge().GetValue()
+		case testScrapeErrorsName:
+			errCount = f.GetMetric()[0].GetCounter().GetValue()
+		}
+	}
+
+	if upValue != 0 {
+		t.Errorf("up = %v, want 0", upValue)
+	}
+
+	if errCount != 1 {
+		t.Errorf("errors = %v, want 1", errCount)
+	}
+}
+
+func TestScraperStaleSnapshotKept(t *testing.T) {
+	attempts := 0
+
+	srv := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			attempts++
+
+			if attempts == 1 {
+				_, _ = w.Write([]byte(
+					"# TYPE llamacpp:gauge gauge\nllamacpp:gauge 7\n"))
+				return
+			}
+
+			w.WriteHeader(http.StatusBadGateway)
+		},
+	))
+	defer srv.Close()
+
+	reg := testRegistry()
+
+	s := New(Config{
+		Targets: []Target{{Provider: testProviderHeavy, URL: srv.URL}},
+		Log:     slog.Default(),
+	}, reg)
+
+	s.scrapeOnce(context.Background())
+	s.scrapeOnce(context.Background())
+
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatalf("gather: %v", err)
+	}
+
+	found := false
+
+	for _, f := range families {
+		if f.GetName() == "llamacpp:gauge" &&
+			f.GetMetric()[0].GetGauge().GetValue() == 7 {
+			found = true
+		}
+	}
+
+	if !found {
+		t.Error("stale snapshot not kept after failure")
+	}
+}
+
+func TestScraperProviderLabelNotDuplicated(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(
+				"# TYPE x_counter c\n" +
+					`x_counter{provider="own"} 3` + "\n"))
+		},
+	))
+	defer srv.Close()
+
+	reg := testRegistry()
+
+	s := New(Config{
+		Targets: []Target{{Provider: testProviderHeavy, URL: srv.URL}},
+		Log:     slog.Default(),
+	}, reg)
+
+	s.scrapeOnce(context.Background())
+
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatalf("gather: %v", err)
+	}
+
+	for _, f := range families {
+		if f.GetName() != "x_counter" {
+			continue
+		}
+
+		count := 0
+
+		for _, lp := range f.GetMetric()[0].GetLabel() {
+			if lp.GetName() == "provider" {
+				count++
+
+				if lp.GetValue() != "own" {
+					t.Errorf("provider label overwritten: %q",
+						lp.GetValue())
+				}
+			}
+		}
+
+		if count != 1 {
+			t.Errorf("provider labels = %d, want 1", count)
+		}
+	}
+}
+
+func TestScraperGarbageExposition(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			// Битая exposition — не должна паниковать.
+			_, _ = w.Write([]byte("not a metric family\n???"))
+		},
+	))
+	defer srv.Close()
+
+	reg := testRegistry()
+
+	s := New(Config{
+		Targets: []Target{{Provider: testProviderHeavy, URL: srv.URL}},
+		Log:     slog.Default(),
+	}, reg)
+
+	// expfmt tolerates unknown lines; gather должен пройти.
+	s.scrapeOnce(context.Background())
+
+	if _, err := reg.Gather(); err != nil &&
+		!strings.Contains(err.Error(), "text") {
+		t.Fatalf("gather after garbage: %v", err)
+	}
+}

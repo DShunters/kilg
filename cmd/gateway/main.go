@@ -37,6 +37,7 @@ import (
 	"github.com/kafka-llm-gateway/gateway/internal/jobs"
 	"github.com/kafka-llm-gateway/gateway/internal/kafka"
 	"github.com/kafka-llm-gateway/gateway/internal/observability"
+	"github.com/kafka-llm-gateway/gateway/internal/providermetrics"
 	"github.com/kafka-llm-gateway/gateway/internal/providers"
 	"github.com/kafka-llm-gateway/gateway/internal/providers/heavy"
 	"github.com/kafka-llm-gateway/gateway/internal/providers/litellm"
@@ -96,7 +97,7 @@ func main() {
 	}
 
 	srv := api.NewServer(cfg, producer, topics, rt, jm, dispatch, replay, metrics, log, provs)
-	srv.SetMetricsHandler(promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
+	srv.SetMetricsHandler(newMetricsHandler(reg))
 
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -114,6 +115,26 @@ func main() {
 	eventConsumer.SetRequestTimeout(cfg.KafkaRequestTimeout)
 	consumerDone := make(chan error, 1)
 	go func() { consumerDone <- srv.RunEventConsumer(ctx, eventConsumer) }()
+
+	// AUD-34: скрейпер метрик провайдеров (heavy/litellm/...):
+	// фоновый опрос endpoints'ов и ре-экспозиция на registry
+	// gateway с меткой provider.
+	if cfg.ProviderMetricsEnabled && len(cfg.ProviderMetricsTargets) > 0 {
+		providerScraper := providermetrics.New(providermetrics.Config{
+			Targets:  cfg.ProviderMetricsTargets,
+			Interval: cfg.ProviderMetricsInterval,
+			Timeout:  cfg.ProviderMetricsTimeout,
+			Log:      log,
+		}, reg)
+
+		go providerScraper.Run(ctx)
+
+		log.Info(
+			"provider metrics scraper started",
+			"targets", len(cfg.ProviderMetricsTargets),
+			"interval", cfg.ProviderMetricsInterval,
+		)
+	}
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -174,4 +195,18 @@ func kafkaTLS(cfg config.Config) kafka.TLSConfig {
 		CAFile:             cfg.KafkaTLSCAFile,
 		ServerName:         cfg.KafkaTLSServerName,
 	}
+}
+
+// newMetricsHandler builds the Prometheus handler for GET /metrics.
+//
+// @Summary Prometheus metrics
+// @Description Метрики gateway (llm_requests_total и др.) и метрики провайдеров
+// @Description (llamacpp:*, nvidia_gpu_* с меткой provider — AUD-34).
+// @Description Endpoint: корневой путь /metrics (BasePath /v1 не применяется).
+// @Tags system
+// @Produce plain
+// @Success 200 {string} string "Prometheus exposition format"
+// @Router /metrics [get]
+func newMetricsHandler(reg *prometheus.Registry) http.Handler {
+	return promhttp.HandlerFor(reg, promhttp.HandlerOpts{})
 }

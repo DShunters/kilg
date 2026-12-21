@@ -83,8 +83,6 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	route := s.routeRequest(req)
-
 	requestID := NewULID()
 	reused := false
 
@@ -100,6 +98,10 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			s.idempotentSet(key, requestID)
 		}
 	}
+
+	// requestID генерируется до маршрутизации, чтобы логи
+	// маршрутизации несли request_id (AUD-34).
+	route := s.routeRequest(req, requestID)
 
 	// Сохраняем нормализованный запрос как payload Kafka.
 	rawBody, _ := json.Marshal(req)
@@ -333,7 +335,32 @@ func (s *Server) handleGetCompletionMessages(
 // Если запрошено больше токенов, чем capable у маршрута, и маршрут
 // не heavy — запрос перерутингается на heavy (durable-путь с
 // максимальных ёмкостью). Решение логируется.
-func (s *Server) routeRequest(req protocol.ChatRequest) router.Route {
+// observePublish фиксирует результат Kafka-публикации (AUD-34).
+func (s *Server) observePublish(topic string, err error) {
+	if s.metrics == nil {
+		return
+	}
+
+	if err != nil {
+		s.metrics.KafkaPublish.
+			WithLabelValues(topic, "error").
+			Inc()
+		s.metrics.KafkaPublishErr.
+			WithLabelValues(topic).
+			Inc()
+
+		return
+	}
+
+	s.metrics.KafkaPublish.
+		WithLabelValues(topic, "ok").
+		Inc()
+}
+
+func (s *Server) routeRequest(
+	req protocol.ChatRequest,
+	requestID string,
+) router.Route {
 	route := s.router.Route(req.Model)
 
 	// AUD-28: max_tokens-ёмкость провайдера.
@@ -344,6 +371,7 @@ func (s *Server) routeRequest(req protocol.ChatRequest) router.Route {
 			*req.MaxTokens > capacity {
 			s.log.Info(
 				"routing to heavy by max_tokens capacity",
+				"request_id", requestID,
 				"requested_model", req.Model,
 				"requested_provider", route.Provider,
 				"max_tokens", *req.MaxTokens,
@@ -369,6 +397,7 @@ func (s *Server) routeRequest(req protocol.ChatRequest) router.Route {
 		if visionRoute.Provider != route.Provider {
 			s.log.Info(
 				"routing to heavy by image size",
+				"request_id", requestID,
 				"requested_model", req.Model,
 				"requested_provider", route.Provider,
 				"vision_bytes", visionBytes,
@@ -396,6 +425,7 @@ func (s *Server) routeRequest(req protocol.ChatRequest) router.Route {
 		if videoRoute.Provider != route.Provider {
 			s.log.Info(
 				"routing to heavy by video duration",
+				"request_id", requestID,
 				"requested_model", req.Model,
 				"requested_provider", route.Provider,
 				"video_seconds", videoScan.Seconds,
@@ -520,8 +550,12 @@ func (s *Server) enqueue(
 		requestID,
 		b,
 	); err != nil {
+		s.observePublish(s.topics.Requests, err)
+
 		return err
 	}
+
+	s.observePublish(s.topics.Requests, nil)
 
 	// queued event имеет sequence=0.
 	//
@@ -544,11 +578,14 @@ func (s *Server) enqueue(
 		ev.Model = route.Model
 
 		if eb, merr := json.Marshal(ev); merr == nil {
-			_ = s.producer.Publish(
-				ctx,
+			s.observePublish(
 				s.topics.Events,
-				requestID,
-				eb,
+				s.producer.Publish(
+					ctx,
+					s.topics.Events,
+					requestID,
+					eb,
+				),
 			)
 		}
 	}

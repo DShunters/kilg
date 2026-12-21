@@ -87,7 +87,10 @@ docs: .install-swag ## Generating Swagger documentation
 	}
 	@echo "Generating Swagger documentation..."
 	@mkdir -p "$(PROJECT_DOCS)"
-	"$(SWAG_BIN)" init -g cmd/gateway/main.go -o "$(PROJECT_DOCS)" --parseInternal --parseDepth 2
+	@# --dir перечисляет пакеты с аннотациями (устраняет warning
+	@# swag «no Go files in ./» и попадает в /metrics-аннотацию);
+	@# при добавлении новых аннотированных пакетов — дополнить.
+	"$(SWAG_BIN)" init -g main.go -o "$(PROJECT_DOCS)" --parseInternal --parseDepth 3 --dir cmd/gateway,internal/api,internal/protocol,internal/router,internal/providers
 
 # Serve Swagger UI locally (Опционально не тестировалось)
 .PHONY: swagger
