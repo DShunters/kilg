@@ -395,8 +395,8 @@ gateway из `kilg` не смог забиндиться, запросы к :180
    сохранены в go-kilg как незакоммиченные: ARCHITECTURE.md
    (восстановлен; kilg удалил его в 3e9e6fe) и переименование
    `test-coverage`→`test-cover` в Makefile. `.env` go-kilg
-   смёржен: Kafka TLS из kilg + litellm Inkling 10.0.0.150:3090
-   владельца (сейчас недоступен; альтернатива 31.28.27.171:8081
+   смёржен: Kafka TLS из kilg + litellm Inkling litellm.example.com:3090
+   владельца (сейчас недоступен; альтернатива ollama.example.com:8081
    закомментирована в том же файле). Проверено: go-kilg build +
    13/13 тестов; `make start` из go-kilg; запрос владельца
    (без model, картинка, max_tokens 8000, stream:false) → один
@@ -462,7 +462,7 @@ gateway из `kilg` не смог забиндиться, запросы к :180
 | AUD-32 | HIGH | [x] | AUD-31 | Таймауты Kafka-запросов: `KAFKA_REQUEST_TIMEOUT` (дефолт 30с) → Producer.Timeout + Net.Read/WriteTimeout + consumer/replay; 45 МБ при 30с × 10 ретаев = i/o timeout | Тесты config/kafka; live 45 МБ heavy за 3м37с |
 | AUD-33 | MEDIUM | [x] | AUD-31 | Go-клиент `internal/videoask` + `cmd/videoask` (стриминг SSE, context) вместо bash-скрипта (LEGACY); `LITELLM_TIMEOUT=10m` | 9 тестов; live non-stream/stream через gateway |
 | AUD-31 | HIGH | [x] | AUD-29 | Видео: ✅ 2026-12-20 — ScanVideo (MP4 mvhd v0/v1 + WebM EBML/TimecodeScale) + VIDEO_DIRECT_MAX_SECONDS(30) + RouteWithVideo; live: 45с→heavy "counter 8 to 44", 10с→Inkling direct "радужная полоса", webm OK | Тесты protocol(9)/config(3)/router(3)/api(4); lint 102; README-примеры |
-| AUD-25 | MEDIUM | [~] | — | Kafka TLS/SASL: ✅ TLS реализован 2026-12-20 (KAFKA_TLS/INSECURE/CA_FILE/SERVER_NAME, все клиенты + топик-лимиты); SASL — остаётся | Тесты kafka (9); live: gateway/worker по TLS к kafka.sytes.ru:9093 |
+| AUD-25 | MEDIUM | [~] | — | Kafka TLS/SASL: ✅ TLS реализован 2026-12-20 (KAFKA_TLS/INSECURE/CA_FILE/SERVER_NAME, все клиенты + топик-лимиты); SASL — остаётся | Тесты kafka (9); live: gateway/worker по TLS к kafka.example.com:9093 |
 
 ## Этап 2 — безопасность и стабильность
 
@@ -473,7 +473,7 @@ gateway из `kilg` не смог забиндиться, запросы к :180
 | AUD-09 | HIGH | [x] | — | TTL/eviction idem-карты | TTL-тест |
 | AUD-10 | HIGH | [ ] | AUD-09 | TTL job'ов в MemoryStore | Тест eviction |
 | AUD-18 | MEDIUM | [x] | — | Warning-лог при некорректных env | Тест config |
-| AUD-25 | MEDIUM | [~] | — | Kafka TLS/SASL конфиг: TLS ✅ 2026-12-20 (все клиенты + EnsureTopicMaxBytes); SASL — TODO | Тесты kafka (9); live TLS к kafka.sytes.ru:9093 |
+| AUD-25 | MEDIUM | [~] | — | Kafka TLS/SASL конфиг: TLS ✅ 2026-12-20 (все клиенты + EnsureTopicMaxBytes); SASL — TODO | Тесты kafka (9); live TLS к kafka.example.com:9093 |
 | AUD-26 | MEDIUM | [ ] | — | CORS-конфиг + rate limit | Тесты |
 
 ## Этап 3 — обратная совместимость и интеграционные тесты

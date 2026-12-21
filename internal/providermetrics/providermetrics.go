@@ -2,11 +2,11 @@
 // провайдеров и ре-экспонировать их на registry gateway с меткой
 // `provider` (AUD-34).
 //
-// Источники (примеры владельца, 2026-12-21):
+// Источники (плейсхолдеры; реальные значения — в .env):
 //
-//   - heavy (llama.cpp): https://50.tk1tez.online/metrics,
+//   - heavy (llama.cpp): https://heavy.example.com/metrics,
 //     метрики `llamacpp:*`, требует Bearer-ключ;
-//   - litellm GPU-экспортер: http://10.0.2.253:9400/metrics,
+//   - litellm GPU-экспортер: http://litellm.example.com:9400/metrics,
 //     метрики `nvidia_gpu_*` (энергия и стоимость), без
 //     авторизации.
 //

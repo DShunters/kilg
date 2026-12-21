@@ -159,7 +159,7 @@ curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
   10 MiB; 413 при превышении) — это же ограничение и для
   Kafka-сообщений (`KAFKA_MAX_MESSAGE_BYTES`, дефолт 10 MiB);
 - direct-модель LiteLLM должна поддерживать видео (модель
-  gemma-4-E4B на `31.28.27.171:8081` — только картинки; для
+  gemma-4-E4B на `ollama.example.com:8081` — только картинки; для
   коротких видео нужна видео-совместимая модель, например
   Inkling); heavy (Qwen3.8-27B) поддерживает и фото, и видео;
 - ollama-путь multimodal-контент пока сериализует в строку
@@ -202,7 +202,7 @@ Prometheus exposition. Каждый запрос коррелируется че
 PROVIDER_METRICS_ENABLED=true            # дефолт true; без targets — no-op
 PROVIDER_METRICS_INTERVAL=30s            # интервал скрейпа
 PROVIDER_METRICS_TIMEOUT=10s             # таймаут одного скрейпа
-PROVIDER_METRICS_TARGETS="heavy|https://50.tk1tez.online/metrics|koi3la2Hae8aeFee;litellm|http://10.0.2.253:9400/metrics"
+PROVIDER_METRICS_TARGETS="heavy|https://heavy.example.com/metrics|heavy-api-key;litellm|http://litellm.example.com:9400/metrics"
 ```
 
 Формат `PROVIDER_METRICS_TARGETS`: записи `provider|url|apiKey`
@@ -255,15 +255,15 @@ curl -sS http://127.0.0.1:18081/metrics | grep -E '^llm_|^kafka_'
 
 ```bash
 # heavy (llama.cpp) — требует Bearer-ключ (OPENAI_KEY)
-curl -sS https://50.tk1tez.online/metrics \
-  -H 'Authorization: Bearer koi3la2Hae8aeFee'
+curl -sS https://heavy.example.com/metrics \
+  -H 'Authorization: Bearer heavy-api-key'
 
 # litellm GPU-экспортер (энергия/стоимость) — без авторизации
-curl -sS http://10.0.2.253:9400/metrics
+curl -sS http://litellm.example.com:9400/metrics
 
 # litellm llama.cpp — требует LITELLM_API_KEY (без ключа 401)
-curl -sS http://10.0.2.253:8090/metrics \
-  -H 'Authorization: Bearer mpQq0POuhsGTriNJ'
+curl -sS http://litellm.example.com:8090/metrics \
+  -H 'Authorization: Bearer litellm-api-key'
 ```
 
 Чтобы llama.cpp самого litellm тоже попадал на `/metrics`
@@ -272,7 +272,7 @@ gateway (метки `llamacpp:*{provider="litellm"}`), добавьте
 `make start`:
 
 ```bash
-PROVIDER_METRICS_TARGETS="heavy|https://50.tk1tez.online/metrics|koi3la2Hae8aeFee;litellm|http://10.0.2.253:9400/metrics;litellm|http://10.0.2.253:8090/metrics|mpQq0POuhsGTriNJ"
+PROVIDER_METRICS_TARGETS="heavy|https://heavy.example.com/metrics|heavy-api-key;litellm|http://litellm.example.com:9400/metrics;litellm|http://litellm.example.com:8090/metrics|litellm-api-key"
 ```
 
 Полезные метрики для дашбордов:
