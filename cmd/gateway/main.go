@@ -108,7 +108,7 @@ func main() {
 
 	// AUD-37: UI-mount оборачивает API handler: /ui/api/* и
 	// статика SPA — в UI, остальные пути — без изменений.
-	handler := selectHandler(srv.Handler(), uiSrv)
+	handler := selectHandler(srv, uiSrv)
 
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -247,13 +247,22 @@ func initUIServer(
 	return uiSrv
 }
 
-// selectHandler оборачивает API handler в UI-mount (AUD-37).
-func selectHandler(api http.Handler, uiSrv *ui.Server) http.Handler {
+// selectHandler оборачивает API handler в UI-mount (AUD-37):
+// UI-сессия также авторизует /metrics (extraAuth), Prometheus
+// продолжает работать по API_KEYS.
+func selectHandler(
+	srv *api.Server,
+	uiSrv *ui.Server,
+) http.Handler {
+	apiHandler := srv.Handler()
+
 	if uiSrv == nil {
-		return api
+		return apiHandler
 	}
 
-	return uiSrv.Mount(api)
+	srv.SetExtraAuth(uiSrv.ValidateRequest)
+
+	return uiSrv.Mount(apiHandler)
 }
 
 // newMetricsHandler builds the Prometheus handler for GET /metrics.

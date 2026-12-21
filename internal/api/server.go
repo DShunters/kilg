@@ -39,6 +39,9 @@ type Server struct {
 
 	// metricsHandler serves /metrics (Prometheus).
 	metricsHandler http.Handler
+	// extraAuth — дополнительная авторизация (UI-сессия, AUD-37);
+	// nil — только API_KEYS.
+	extraAuth func(*http.Request) bool
 }
 
 // idemEntry — запись идемпотентности с временем истечения (AUD-09).
@@ -85,6 +88,13 @@ func NewServer(
 // SetMetricsHandler wires the Prometheus handler for /metrics.
 func (s *Server) SetMetricsHandler(h http.Handler) { s.metricsHandler = h }
 
+// SetExtraAuth устанавливает дополнительную авторизацию: запрос
+// проходит, если валидна API_KEYS-метка ИЛИ extraAuth (UI-сессия,
+// AUD-37). Вызывается до запуска сервера.
+func (s *Server) SetExtraAuth(fn func(*http.Request) bool) {
+	s.extraAuth = fn
+}
+
 // Handler builds the HTTP mux.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -114,7 +124,7 @@ func (s *Server) Handler() http.Handler {
 	// Embeddings
 	mux.HandleFunc("POST /v1/embeddings", s.handleEmbeddings)
 
-	return withAuth(s.cfg, withLogging(s.log, withCORS(mux)))
+	return s.withAuth(withLogging(s.log, withCORS(mux)))
 }
 
 // withCORS adds CORS headers for browser clients
@@ -147,12 +157,15 @@ func withLogging(log *slog.Logger, next http.Handler) http.Handler {
 }
 
 // withAuth enforces Bearer auth when API keys are configured.
-func withAuth(cfg config.Config, next http.Handler) http.Handler {
-	if len(cfg.APIKeys) == 0 {
+// Дополнительный способ авторизации — s.extraAuth (UI-сессия,
+// AUD-37): запрос проходит, если валидна API_KEYS-метка ИЛИ
+// сессия.
+func (s *Server) withAuth(next http.Handler) http.Handler {
+	if len(s.cfg.APIKeys) == 0 {
 		return next
 	}
 	allowed := map[string]struct{}{}
-	for _, k := range cfg.APIKeys {
+	for _, k := range s.cfg.APIKeys {
 		allowed[k] = struct{}{}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -163,10 +176,15 @@ func withAuth(cfg config.Config, next http.Handler) http.Handler {
 		}
 		auth := r.Header.Get("Authorization")
 		token := bearerToken(auth)
-		if _, ok := allowed[token]; !ok {
+
+		_, hasKey := allowed[token]
+		extraOK := s.extraAuth != nil && s.extraAuth(r)
+
+		if !hasKey && !extraOK {
 			writeJSONError(w, http.StatusUnauthorized, "invalid api key")
 			return
 		}
+
 		next.ServeHTTP(w, r)
 	})
 }

@@ -1070,3 +1070,50 @@ func TestItoaHelper(t *testing.T) {
 var _ = context.Background
 var _ = time.Second
 var _ = io.Discard
+
+// TestAuthExtraUISession — AUD-37: UI-сессия авторизует запросы
+// (например, /metrics для dashboard) наравне с API_KEYS.
+func TestAuthExtraUISession(t *testing.T) {
+	cfg := config.Default()
+	cfg.APIKeys = []string{authSecret}
+	prod := kafka.NewFakeProducer()
+	reader := kafka.NewFakeReader()
+	topics := kafka.Topics{Requests: "r", Events: "e", Completed: "c", Failed: "f", DLQ: "d"}
+	reg := prometheus.NewRegistry()
+	metrics := observability.NewMetrics(reg)
+	jm := jobs.NewManager(jobs.NewMemoryStore())
+	dispatch := streaming.NewDispatcher(1024)
+	rt := router.New(cfg)
+	srv := NewServer(cfg, prod, topics, rt, jm, dispatch, reader, metrics, testLogger(), nil)
+
+	// extraAuth: сессия помечена заголовком (в проде — cookie).
+	srv.SetExtraAuth(func(r *http.Request) bool {
+		return r.Header.Get("X-UI-Session") == "1"
+	})
+
+	// Без ключей и без сессии — 401.
+	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("no auth: status = %d, want 401", rec.Code)
+	}
+
+	// С UI-сессией — 200.
+	req2 := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	req2.Header.Set("X-UI-Session", "1")
+	rec2 := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("ui session: status = %d, want 200", rec2.Code)
+	}
+
+	// С API_KEYS — 200 (как прежде).
+	req3 := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	req3.Header.Set("Authorization", "Bearer secret")
+	rec3 := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec3, req3)
+	if rec3.Code != http.StatusOK {
+		t.Fatalf("api key: status = %d, want 200", rec3.Code)
+	}
+}

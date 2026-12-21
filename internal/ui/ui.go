@@ -322,6 +322,14 @@ func (s *Server) sessionFromRequest(
 	return user, expires, true
 }
 
+// ValidateRequest проверяет session-cookie запроса (для
+// интеграции с авторизацией API: srv.SetExtraAuth). Возвращает
+// true, если запрос аутентифицирован валидной UI-сессией.
+func (s *Server) ValidateRequest(r *http.Request) bool {
+	_, _, ok := s.sessionFromRequest(r)
+	return ok
+}
+
 // setSessionCookie ставит HttpOnly session-cookie.
 func (s *Server) setSessionCookie(
 	w http.ResponseWriter,
