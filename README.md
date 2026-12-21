@@ -214,7 +214,72 @@ PROVIDER_METRICS_TARGETS="heavy|https://50.tk1tez.online/metrics|koi3la2Hae8aeFe
 `provider_metrics_scrape_errors_total{provider,url}`,
 `provider_metrics_last_scrape_timestamp_seconds{provider,url}`.
 Ошибки скрейпа не прерывают gateway: последний снимок провайдера
-сохраняется, `up=0` сигнализирует устаревание.
+сохраняется, `up=0` сигнализирует устаревает.
+
+### Примеры запросов метрик (curl)
+
+Через gateway (агрегированные метрики с меткой `provider`):
+
+```bash
+# все метрики gateway + провайдеров
+curl -sS http://127.0.0.1:18080/metrics
+
+# только метрики провайдеров
+curl -sS http://127.0.0.1:18080/metrics | grep -E '^llamacpp:|^nvidia_gpu'
+
+# только heavy
+curl -sS http://127.0.0.1:18080/metrics | grep 'provider="heavy"'
+
+# только litellm (нагрузка GPU, энергия, стоимость)
+curl -sS http://127.0.0.1:18080/metrics | grep 'provider="litellm"'
+
+# здоровье скрапера (up / ошибки / последний снимок)
+curl -sS http://127.0.0.1:18080/metrics | grep '^provider_metrics'
+```
+
+Метрики worker'а (очередь, генерация, лаг, токены) — отдельный
+endpoint:
+
+```bash
+curl -sS http://127.0.0.1:18081/metrics | grep -E '^llm_|^kafka_'
+```
+
+Напрямую у провайдеров (проверено 2026-12-21):
+
+```bash
+# heavy (llama.cpp) — требует Bearer-ключ (OPENAI_KEY)
+curl -sS https://50.tk1tez.online/metrics \
+  -H 'Authorization: Bearer koi3la2Hae8aeFee'
+
+# litellm GPU-экспортер (энергия/стоимость) — без авторизации
+curl -sS http://10.0.2.253:9400/metrics
+
+# litellm llama.cpp — требует LITELLM_API_KEY (без ключа 401)
+curl -sS http://10.0.2.253:8090/metrics \
+  -H 'Authorization: Bearer mpQq0POuhsGTriNJ'
+```
+
+Чтобы llama.cpp самого litellm тоже попадал на `/metrics`
+gateway (метки `llamacpp:*{provider="litellm"}`), добавьте
+третью записью в `PROVIDER_METRICS_TARGETS` и перезапустите
+`make start`:
+
+```bash
+PROVIDER_METRICS_TARGETS="heavy|https://50.tk1tez.online/metrics|koi3la2Hae8aeFee;litellm|http://10.0.2.253:9400/metrics;litellm|http://10.0.2.253:8090/metrics|mpQq0POuhsGTriNJ"
+```
+
+Полезные метрики для дашбордов:
+
+| вопрос | метрика |
+|--------|---------|
+| загрузка heavy/litellm (в обработке) | `llamacpp:requests_processing{provider=...}` |
+| скорость генерации, ток/с | `llamacpp:predicted_tokens_seconds{provider=...}` |
+| кэш prompt | `llamacpp:prompt_tokens_cached_total` |
+| температура / утилизация GPU | `nvidia_gpu_temperature_celsius`, `nvidia_gpu_utilization_percent` |
+| потребление и стоимость | `nvidia_gpu_power_draw_watts`, `nvidia_gpu_energy_consumption_kwh_total`, `nvidia_gpu_energy_cost_total{currency="RUB"}` |
+| очередь KILG | `llm_queue_duration_seconds`, `kafka_consumer_lag` |
+| отказы | `rate(llm_requests_failed_total[5m])`, `rate(kafka_publish_errors_total[5m])` |
+| жив ли скрапер | `provider_metrics_up{provider=...}` |
 
 
 ## Gateway
