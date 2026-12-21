@@ -3446,6 +3446,67 @@ durable streaming
   и другое — Run принимает context.Context (встраивание/тесты),
   CLI поддерживает -stream с live-выводом.
 
+### AUD-37 (HIGH). Frontend UI: административный интерфейс KILG (River Vision) — [ ]
+
+* **Контекст:** владелец — «безопасно внедрить простой но функциональный
+  интерфейс администратора (доступ по обычному логину и паролю
+  admin:admin)». Согласованные решения (2026-12-22):
+  1. стек — **лёгкий vanilla-TS SPA без сборщика** (не React/Vite):
+     TypeScript + tsc-эмиссия ES-модулей, без bundler'ов;
+  2. размещение — **собранный SPA встроен в gateway** (`go:embed`),
+     путь `/` на :18080, один бинарник, без CORS;
+  3. авторизация — **форма логина → HttpOnly session-cookie**
+     (HMAC-SHA256), учётка `UI_ADMIN_USER`/`UI_ADMIN_PASSWORD`
+     (дефолт admin:admin), сессия `UI_SESSION_SECRET` (дефолт —
+     случайный на старте) и TTL `UI_SESSION_TTL`; API и `API_KEYS`
+     не затрагиваются; `UI_ENABLED=false` выключает UI целиком.
+* **Capability matrix (аудит 2026-12-22):**
+
+  | Фича | Backend | Frontend | Доп. backend-работа |
+  |---|---|---|---|
+  | Health | ✅ `GET /health` → `{"status":"ok"}` | статус-бейдж | не нужна |
+  | Readiness | ✅ `GET /ready` → `{"status":"ready"}` | статус-бейдж | не нужна |
+  | Метрики | ✅ `GET /metrics` (Prometheus, AUD-34) | парсер на клиенте, чарты | не нужна |
+  | Jobs | ✅ list/get/delete/events (`JobInfo`, статусы queued/running/completed/failed/cancelled) | таблица + drawer | не нужна |
+  | SSE-события | ✅ `GET /v1/jobs/{id}/events` + Last-Event-ID | стрим в drawer | не нужна |
+  | Провайдеры | ⚠️ `GET /v1/models` — СТАТИЧЕСКИЙ список из конфига (`router.Models()`), без live-health; `owned_by` общий; метрики провайдеров — через `provider`-метку на `/metrics` | страница Providers | live-health-check провайдеров (отдельная задача) |
+  | Traffic Flow | ⚠️ split direct/heavy НЕ метризуется напрямую; аппроксимация: `llm_requests_total{provider="heavy"}` = Kafka-ветка, остальные provider'ы = direct; `kafka_publish_total{topic="llm.requests"}` = объём heavy | SVG-визуализация | метрика routing split (отдельная задача) |
+  | Kafka-мониторинг | ⚠️ только `kafka_consumer_lag{topic,partition}` (worker) + `kafka_publish_total/errors` (gateway); broker admin API нет (топики/группы/участники) | страница Kafka с явными «нет данных» | broker-admin endpoint (отдельная задача) |
+  | События (глобально) | ❌ общего event-bus endpoint нет — только per-job SSE | Events = timeline jobs + per-job события | `GET /v1/events` (отдельная задача) |
+  | HTTP-метрики | ❌ нет http_requests_total/latency по эндпоинтам — только llm_*/kafka_* | страница Metrics без «HTTP status distribution» | HTTP-метрики middleware (отдельная задача) |
+  | Worker utilization | ✅ `llm_requests_active` (gauge) | KPI/график | не нужна |
+
+* **Правило данных:** метрика отсутствует ≠ ноль. UI различает
+  «Unavailable» (нет series), «No data» (series есть, values пусты),
+  «Actual zero». Демо-данные — только в явном режиме (не вводим,
+  пока не нужен).
+* **Чарты:** собственные минимальные canvas/SVG-чарты (line/area/bar/
+  gauge) — ноль runtime-зависимостей, работа offline, темизация
+  через CSS-переменные. ECharts via CDN отклонён (air-gapped среда).
+  Иконки — inline SVG (Lucide-стили). Роутинг — hash-router (~30 строк).
+* **Структура:** `frontend/src/*.ts` (модули: api, types, router,
+  theme, charts, pages/*), `frontend/package.json` (devDep: typescript
+  + vitest), эмиссия в `internal/ui/static/` (`//go:embed all:static`
+  + placeholder `.gitkeep`, чтобы `go build` работал без Node;
+  fallback-страница «frontend not built»). Makefile-цель `frontend`.
+* **Темы:** токены в CSS-переменных (тёмная/светлая палитры из TASK
+  §4.2 + system + persist в localStorage + reduced-motion).
+* **Безопасность:** сессия HMAC (secret из env или случайный),
+  cookie HttpOnly/SameSite=Lax, constant-time сравнение, нет секретов
+  в localStorage (только тема/настройки UI), экранирование всего
+  выводимого HTML (без innerHTML с данными API), CSP-заголовки для
+  UI-роутов, лимит тела login-запроса, rate-limit не вводим (отметить).
+* **Фазы:** 1 аудит (✅) → 2 foundation (ui-auth+embed+skeleton+login)
+  → 3 Dashboard+Metrics → 4 Traffic Flow → 5 Providers/Jobs/Kafka/
+  Events/Settings → 6 QA (tsc/lint/tests/coverage/build/security)
+  → 7 документация.
+* **Acceptance:** `make frontend && make build-mac && make start` →
+  `http://127.0.0.1:18080/` → логин admin:admin → все 8 разделов с
+  реальными данными; тёмная/светлая темы; SSE job-events в drawer;
+  отмена jobs с подтверждением; API-контракты не изменены; тесты Go
+  (ui-auth) и TS (vitest) зелёные; lint ≤ baseline; prod-build tsc без
+  ошибок; документация обновлена.
+
 ### AUD-35 (HIGH). Авторизация /metrics + targets llama.cpp провайдеров + аудит провайдерских токенов — ✅ ВЫПОЛНЕНО (2026-12-21)
 
 * **Контекст:** владелец: «если KILG запущен с токеном то все
