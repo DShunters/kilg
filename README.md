@@ -53,6 +53,8 @@ DELETE /v1/chat/completions/{id}
 GET    /v1/chat/completions/{id}/messages
 ```
 
+## VISION
+
 ### Мультимодальные запросы: изображения и видео
 
 `POST /v1/chat/completions` принимает OpenAI-совместимые
@@ -67,7 +69,7 @@ content-части `image_url` (картинки) и `video_url` (видео) с
 | картинка ≤ 768 KiB base64 (`VISION_DIRECT_MAX_BYTES`) | direct — проксируется модели image-to-text |
 | картинка > 768 KiB base64 | Heavy через Kafka (автоматически) |
 | `max_tokens` выше ёмкости провайдера (ollama 2000 / litellm 20000 / heavy 32000) | Heavy через Kafka |
-| `model:heavy` или без `model` | Heavy через Kafka |
+| `model:heavy` или без `model` | Heavy через Kafka или модели по умолчанию  |
 | только текст | как прежде (обратная совместимость) |
 
 Heavy — потолок: дальше маршрутизация не перерутингивается.
@@ -82,6 +84,8 @@ WebM (EBML `Info/Duration`). Формат части — канонически�
 {"type":"video_url","video_url":{"url":"data:video/mp4;base64,...."}}
 ```
 
+### VIDEOASK
+
 ### CLI для видео-запросов: cmd/videoask
 
 Основной инструмент video-запросов — Go-клиент `cmd/videoask`
@@ -90,8 +94,9 @@ http.Request, поэтому размер видео не ограничен л�
 аргументов shell («argument list too long»); поддержан стриминг
 SSE-чанков на лету.
 
+Важно видео не получится просто предедать с помощью curl - по этому требуется специальтный конвертор(можно мользоваться как скриптами так и утилиту на GO)
+Еe  сборка:
 ```bash
-# сборка
 go build -o bin/videoask ./cmd/videoask
 
 # разовый запуск (без сборки)
@@ -140,10 +145,17 @@ go run ./cmd/videoask -video clip.mp4 -model litellm \
 `MAX_REQUEST_BYTES=52428800`, `KAFKA_MAX_MESSAGE_BYTES=52428800`,
 `KAFKA_REQUEST_TIMEOUT=300s`) и перезапустите `make start`.
 
+
+### IMAGEASK
+
+C помошью сервиса можно также можно cделать описание изображения и получить такой же ответ,  как от обычной image-to-text LLM. 
 Пример: картинка (аналогично, часть `image_url`):
 
 ```bash
 IMG=$(base64 -b 0 -i photo.jpg)
+```
+
+```bash
 curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -H 'Authorization: Bearer mp123' \
@@ -164,7 +176,9 @@ curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
 - ollama-путь multimodal-контент пока сериализует в строку
   prompt (задача AUD-30).
 
+
 ### Observability: метрики (AUD-34)
+
 
 Gateway (`:18080/metrics`) и worker (`:18081/metrics`) отдают
 Prometheus exposition. Каждый запрос коррелируется через
@@ -201,8 +215,10 @@ Prometheus exposition. Каждый запрос коррелируется че
 PROVIDER_METRICS_ENABLED=true            # дефолт true; без targets — no-op
 PROVIDER_METRICS_INTERVAL=30s            # интервал скрейпа
 PROVIDER_METRICS_TIMEOUT=10s             # таймаут одного скрейпа
-PROVIDER_METRICS_TARGETS="heavy|https://deep.llm.net/metrics|MEGASECRET1;litellm|http://fast.llm.net:9400/metrics|MEGASECRET2"
+PROVIDER_METRICS_TARGETS="heavy|https://deep.llm.net:9400/metrics|MEGASECRET1;heavy|https://deep.llm.net/metrics|MEGASECRET1;litellm|http://fast.llm.net:9400/metrics;litellm|http://fast.llm.net:8090/metrics|MEGASECRET2"
 ```
+
+Тут все ручки /metrics отдают ванильные метрики  Lama.cpp, сокет с портом :9400/metrics - отдает кастомные метрики с хоста с GPU.
 
 Формат `PROVIDER_METRICS_TARGETS`: записи `provider|url|apiKey`
 через `;` (apiKey необязателен; несколько URL одного провайдера —
@@ -227,43 +243,43 @@ Bearer-токен клиента: `-H "Authorization: Bearer <token>"`
 
 ```bash
 # все метрики gateway + провайдеров
-curl -sS http://127.0.0.1:18080/metrics \
-  -H 'Authorization: Bearer mp123'
+curl -sS -H 'Authorization: Bearer mp123' http://127.0.0.1:18080/metrics
 
 # только метрики провайдеров
-curl -sS http://127.0.0.1:18080/metrics | grep -E '^llamacpp:|^nvidia_gpu'
+curl -sS -H 'Authorization: Bearer mp123' http://127.0.0.1:18080/metrics | grep -E '^llamacpp:|^nvidia_gpu'
 
 # только heavy
-curl -sS http://127.0.0.1:18080/metrics | grep 'provider="heavy"'
+curl -sS -H 'Authorization: Bearer mp123' http://127.0.0.1:18080/metrics | grep 'provider="heavy"'
 
 # только litellm (нагрузка GPU, энергия, стоимость)
-curl -sS http://127.0.0.1:18080/metrics | grep 'provider="litellm"'
+curl -sS -H 'Authorization: Bearer mp123' http://127.0.0.1:18080/metrics | grep 'provider="litellm"'
 
 # здоровье скрапера (up / ошибки / последний снимок)
-curl -sS http://127.0.0.1:18080/metrics | grep '^provider_metrics'
+curl -sS -H 'Authorization: Bearer mp123' http://127.0.0.1:18080/metrics | grep '^provider_metrics'
 ```
 
-Метрики worker'а (очередь, генерация, лаг, токены) — отдельный
-endpoint:
+Метрики worker'а (очередь, генерация, лаг, токены) — отдельный endpoint:
 
 ```bash
-curl -sS http://127.0.0.1:18081/metrics | grep -E '^llm_|^kafka_'
+curl -sS -H 'Authorization: Bearer mp123' http://127.0.0.1:18081/metrics | grep -E '^llm_|^kafka_'
 ```
 
 Напрямую у провайдеров (проверено 2026-12-21):
 
 ```bash
 # heavy (llama.cpp) — требует Bearer-ключ (OPENAI_KEY)
-curl -sS https://deep.llm.net/metrics \
-  -H 'Authorization: Bearer MEGASECRET1'
+curl -sS -H 'Authorization: Bearer MEGASECRET1' https://deep.llm.net/metrics
 
-# litellm GPU-экспортер (энергия/стоимость) — без авторизации
-curl -sS http://fast.llm.net:9400/metrics
+# heavy GPU-экспортер (энергия/стоимость) (без ключа 401)
+curl -sS -H 'Authorization: Bearer MEGASECRET2' https://deep.llm.net:9400/metrics
+
 
 # litellm llama.cpp — требует LITELLM_API_KEY (без ключа 401)
-curl -sS http://fast.llm.net:8090/metrics \
-  -H 'Authorization: Bearer MEGASECRET2'
+curl -sS  -H 'Authorization: Bearer MEGASECRET2' http://fast.llm.net:8090/metrics 
 ```
+# litellm GPU-экспортер (энергия/стоимость) — без авторизации
+curl -sS -H 'Authorization: Bearer MEGASECRET2' http://fast.llm.net:9400/metrics
+
 
 Чтобы llama.cpp самого litellm тоже попадал на `/metrics`
 gateway (метки `llamacpp:*{provider="litellm"}`), дополните
@@ -291,13 +307,13 @@ PROVIDER_METRICS_TARGETS="heavy|https://deep.llm.net:9400/metrics;heavy|https://
 
 ## Gateway
 
-                                  
+Это основной компонент системы - входная точка.
 Текущий Gateway уже делает:
                             
 ```text
 Kafka
   │
-  │ llm.events
+  │ lm.events
   ▼
 RunEventConsumer()
   │
@@ -386,7 +402,7 @@ curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
     "messages": [
       {
         "role": "system",
-        "content": "Ты популяный детский писатель."
+        "content": "Ты популяный русский писатель"
       },
       {
         "role": "user",
@@ -405,7 +421,7 @@ curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
     "messages": [
       {
         "role": "system",
-        "content": "Ты популяный детский писатель."
+        "content": "Ты популяный русский писатель"
       },
       {
         "role": "user",
@@ -424,7 +440,7 @@ curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
     "messages": [
       {
         "role": "system",
-        "content": "Ты популяный детский писатель."
+        "content": "Ты популяный русский писатель"
       },
       {
         "role": "user",
@@ -469,8 +485,87 @@ export DEFAULT_MODEL=heavy
 ```
 
 Если `model` отсутствует и `DEFAULT_MODEL` не задан, gateway возвращает ошибку `400`.
-
 Поддержка запросов без `model` является расширением gateway. В стандартном OpenAI-compatible API клиент обычно передаёт модель явно.
+
+### AIROUTING
+
+Повлиять на изменение маршрута к провайдеру можно не только путем явного его указания, но и с помощью пердачи в запросе max_tokens
+  
+
+"max_tokens": 80000  -->  heavy  
+
+```
+curl -N -sS http://localhost:18080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer mpQ123' \
+  -d '{                         
+           
+    "messages": [
+      {
+        "role": "system",
+        "content": "Ты популяный русский писатель"
+      },
+      {
+        "role": "user",
+        "content": "Расскажи историю про программиста и кота"
+      }
+    ], 
+    "temperature": 0.7,  
+    "max_tokens": 80000,
+    "stream": false
+  }'    
+```
+
+Запрос ниже уйдет провайдеру litellm "max_tokens": 8000  --> litellm
+
+```
+curl -N -sS http://localhost:18080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer mpQ123' \  
+  -d '{
+  
+    "messages": [
+      {
+        "role": "system",
+        "content": "Ты популяный русский писатель"
+      },
+      { 
+        "role": "user",
+        "content": "Расскажи историю про программиста и кота."
+      }
+    ], 
+    "temperature": 0.7,
+    "max_tokens": 8000,
+    "stream": false
+  }'
+``` 
+
+Запросы с небольшим max_tokens остаются провайдеру оллама 1024 --> ollama
+
+```
+curl -N -sS http://localhost:18080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer mpQ123' \
+  -d '{
+
+    "messages": [
+      {
+        "role": "system",
+        "content": "Ты популяный русский писатель"
+      },
+      {
+        "role": "user",
+        "content": "Расскажи историю про программиста и кота"
+      }
+    ],
+    "temperature": 0.7,
+    "max_tokens": 1024,
+    "stream": false
+  }'
+```
+
+
+## SVG 
 
 
 ### Итоговая схема работы KILG после рефакторинга
@@ -507,7 +602,7 @@ export DEFAULT_MODEL=heavy
                        └───────┬────────┘
                                │
                  ┌─────────────┼──────────────┐
-                 ▼              ▼               ▼
+                 ▼             ▼              ▼
           llm.completed   llm.events      on failure
                  │              │               │
                  │              ▼               ├──    llm.failed
@@ -517,8 +612,8 @@ export DEFAULT_MODEL=heavy
                  │              ▼
                  │           Dispatcher
                  │              │
-                 └─────────────┤
-                               ▼
+                 └─────-────────┤
+                                ▼
                             Client
 ```
 
