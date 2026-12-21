@@ -3446,6 +3446,49 @@ durable streaming
   и другое — Run принимает context.Context (встраивание/тесты),
   CLI поддерживает -stream с live-выводом.
 
+### AUD-35 (HIGH). Авторизация /metrics + targets llama.cpp провайдеров + аудит провайдерских токенов — ✅ ВЫПОЛНЕНО (2026-12-21)
+
+* **Контекст:** владелец: «если KILG запущен с токеном то все
+  запросы в том числе и метрик должны проходить только после
+  того как клиент прислал токен»; «сами токены провайдеров ни
+  должны нигде фигурировать и логироваться»; у каждого
+  провайдера должны быть доступны и llama.cpp, и GPU-метрики.
+* **Решения (согласованы с владельцем):**
+  - `/metrics` защищается при заданных `API_KEYS` (AUD-16
+    middleware `withAuth` уже существовал, `/metrics` был в
+    `isPublicEndpoint` — исключён); `/health`, `/ready`,
+    `/v1/health` и worker `:18081` остаются открытыми;
+  - heavy: GPU-метрик пока нет (на `50.tk1tez.online/metrics`
+    только `llamacpp:*`, 0 `nvidia_gpu_*`) — владелец решил
+    пока ограничиться llama.cpp-метриками heavy;
+  - litellm: добавлена вторая запись target — llama.cpp
+    `:8090/metrics` (требует `LITELLM_API_KEY`, без ключа 401 —
+    проверено живьём);
+  - токены: `mp123` (конвенция videoask/video-request.sh/README);
+    `API_KEYS=mp123` включён в go-kilg `.env`;
+  - утечка ключей: `ParseTargets` warnings печатали всю запись
+    (с apiKey) — добавлен `maskEntry` (`provider|url|***`);
+    аудит логов providers/api — ключи не логируются; метки
+    `/metrics` содержат только `provider`+`url`.
+* **Тесты:** TestAuthProtectsMetrics (401 без токена / 200 с /
+  200 без keys), TestAuthPublicEndpoints обновлён (без
+  /metrics), TestParseTargetsWarningsMaskKey.
+* **Acceptance:** live: /metrics 401 без токена, 200 с токеном,
+  `llamacpp:*{provider="litellm"}` на gateway /metrics, ключи
+  не фигурируют в gateway.log.
+
+### AUD-36 (MEDIUM). Провайдерские секреты вне env/.env (перспектива владельца) — [ ]
+
+* **Контекст:** «в перспективе хочется убрать токены провайдеров
+  и из переменных окружения и из .env».
+* **Эскиз:** отдельный gitignored `secrets.env` (формат KEY=VALUE
+  как .env), автозагрузка из каталога запуска + явный переопределитель
+  `SECRETS_FILE=<path>`; в secrets переезжают `OPENAI_KEY`,
+  `LITELLM_API_KEY`, `PROVIDER_METRICS_TARGETS` (содержит ключи);
+  `.env` остаётся для нечувствительных настроек; загрузчик —
+  общий для gateway/worker; логи не печатают значения secrets.
+* **Зависимости:** AUD-35 (аудит утечек уже закрыт).
+
 ### AUD-34 (HIGH). Observability: метрики KILG + метрики провайдеров (задача №40 владельца) — ✅ ВЫПОЛНЕНО (2026-12-21)
 
 * Требование владельца (2026-12-21): связать каждый запрос

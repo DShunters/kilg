@@ -56,6 +56,22 @@ func TestParseTargetsMalformed(t *testing.T) {
 	}
 }
 
+func TestParseTargetsWarningsMaskKey(t *testing.T) {
+	// AUD-35: apiKey не должен фигурировать в warning'ах (они
+	// попадают в логи).
+	_, warnings := ParseTargets("ok|http://x|supersecret;bad|entry|supersecret|extra")
+
+	joined := strings.Join(warnings, ";")
+
+	if strings.Contains(joined, "supersecret") {
+		t.Errorf("warning leaks apiKey: %s", joined)
+	}
+
+	if !strings.Contains(joined, "***") {
+		t.Errorf("warning missing mask: %s", joined)
+	}
+}
+
 func TestParseTargetsEmpty(t *testing.T) {
 	targets, warnings := ParseTargets("  ")
 

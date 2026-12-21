@@ -480,7 +480,8 @@ func TestAuthPublicEndpoints(t *testing.T) {
 	rt := router.New(cfg)
 	srv := NewServer(cfg, prod, topics, rt, jm, dispatch, reader, metrics, testLogger(), nil)
 
-	publicEndpoints := []string{"/health", "/ready", "/metrics", "/v1/health"}
+	// /metrics исключён: при API_KEYS он защищён (AUD-35).
+	publicEndpoints := []string{"/health", "/ready", "/v1/health"}
 
 	for _, endpoint := range publicEndpoints {
 		t.Run(endpoint, func(t *testing.T) {
@@ -491,6 +492,58 @@ func TestAuthPublicEndpoints(t *testing.T) {
 				t.Errorf("endpoint %s should be public but got 401", endpoint)
 			}
 		})
+	}
+}
+
+// TestAuthProtectsMetrics — AUD-35: /metrics требует токен при
+// заданных API_KEYS и открыт, когда API_KEYS пусты.
+func TestAuthProtectsMetrics(t *testing.T) {
+	newSrv := func(keys []string) *Server {
+		cfg := config.Default()
+		cfg.APIKeys = keys
+		return NewServer(
+			cfg,
+			kafka.NewFakeProducer(),
+			kafka.Topics{
+				Requests: "r", Events: "e", Completed: "c",
+				Failed: "f", DLQ: "d",
+			},
+			router.New(cfg),
+			jobs.NewManager(jobs.NewMemoryStore()),
+			streaming.NewDispatcher(1024),
+			kafka.NewFakeReader(),
+			observability.NewMetrics(prometheus.NewRegistry()),
+			testLogger(),
+			nil,
+		)
+	}
+
+	// ключи заданы — /metrics под токеном.
+	srv := newSrv([]string{authSecret})
+
+	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("no token: status = %d, want 401", rec.Code)
+	}
+
+	req2 := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	req2.Header.Set("Authorization", "Bearer "+authSecret)
+	rec2 := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Errorf("with token: status = %d, want 200", rec2.Code)
+	}
+
+	// ключи пусты — auth выключен (обратная совместимость).
+	srv2 := newSrv(nil)
+
+	req3 := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	rec3 := httptest.NewRecorder()
+	srv2.Handler().ServeHTTP(rec3, req3)
+	if rec3.Code != http.StatusOK {
+		t.Errorf("no keys: status = %d, want 200", rec3.Code)
 	}
 }
 

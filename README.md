@@ -218,11 +218,18 @@ PROVIDER_METRICS_TARGETS="heavy|https://50.tk1tez.online/metrics|koi3la2Hae8aeFe
 
 ### Примеры запросов метрик (curl)
 
+Если задан `API_KEYS` (AUD-35), запросы к `/metrics` требуют
+Bearer-токен клиента: `-H "Authorization: Bearer <token>"`
+(в примерах ниже — `mp123`). `/health`, `/ready` и worker
+`:18081` остаются открытыми. Для Prometheus в `scrape_config`
+используйте `bearer_token`.
+
 Через gateway (агрегированные метрики с меткой `provider`):
 
 ```bash
 # все метрики gateway + провайдеров
-curl -sS http://127.0.0.1:18080/metrics
+curl -sS http://127.0.0.1:18080/metrics \
+  -H 'Authorization: Bearer mp123'
 
 # только метрики провайдеров
 curl -sS http://127.0.0.1:18080/metrics | grep -E '^llamacpp:|^nvidia_gpu'

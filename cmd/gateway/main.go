@@ -203,9 +203,11 @@ func kafkaTLS(cfg config.Config) kafka.TLSConfig {
 // @Description Метрики gateway (llm_requests_total и др.) и метрики провайдеров
 // @Description (llamacpp:*, nvidia_gpu_* с меткой provider — AUD-34).
 // @Description Endpoint: корневой путь /metrics (BasePath /v1 не применяется).
+// @Description При заданных API_KEYS требуется Bearer-токен клиента (AUD-35); /health и /ready открыты.
 // @Tags system
 // @Produce plain
 // @Success 200 {string} string "Prometheus exposition format"
+// @Security BearerAuth
 // @Router /metrics [get]
 func newMetricsHandler(reg *prometheus.Registry) http.Handler {
 	return promhttp.HandlerFor(reg, promhttp.HandlerOpts{})

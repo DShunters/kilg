@@ -51,6 +51,19 @@ const (
 	urlLabel      = "url"
 )
 
+// maskEntry скрывает apiKey в тексте warning'ов, чтобы
+// провайдерские токены не фигурировали в логах (AUD-35).
+func maskEntry(entry string) string {
+	parts := strings.Split(entry, "|")
+	if len(parts) < 3 {
+		return entry
+	}
+
+	parts[2] = "***"
+
+	return strings.Join(parts, "|")
+}
+
 // Target — endpoint метрик одного провайдера.
 type Target struct {
 	// Provider: heavy | litellm | ollama.
@@ -97,7 +110,7 @@ func ParseTargets(spec string) ([]Target, []string) {
 
 		if len(parts) < 2 || len(parts) > 3 {
 			warnings = append(warnings,
-				"malformed target entry: "+entry)
+				"malformed target entry: "+maskEntry(entry))
 			continue
 		}
 
@@ -111,7 +124,7 @@ func ParseTargets(spec string) ([]Target, []string) {
 
 		if provider == "" || url == "" {
 			warnings = append(warnings,
-				"empty provider or url in entry: "+entry)
+				"empty provider or url in entry: "+maskEntry(entry))
 			continue
 		}
 

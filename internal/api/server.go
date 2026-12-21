@@ -188,7 +188,11 @@ func bearerToken(auth string) string {
 }
 
 func isPublicEndpoint(path string) bool {
-	publicPaths := []string{"/health", "/ready", "/metrics", "/v1/health"}
+	// /metrics НАМЕРЕННО не публичный (AUD-35): при заданных
+	// API_KEYS метрики требуют Bearer-токен (Prometheus
+	// scrape_config bearer_token). /health и /ready остаются
+	// открытыми для probes.
+	publicPaths := []string{"/health", "/ready", "/v1/health"}
 	for _, p := range publicPaths {
 		if path == p {
 			return true
