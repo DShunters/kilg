@@ -202,12 +202,14 @@ Prometheus exposition. Каждый запрос коррелируется че
 PROVIDER_METRICS_ENABLED=true            # дефолт true; без targets — no-op
 PROVIDER_METRICS_INTERVAL=30s            # интервал скрейпа
 PROVIDER_METRICS_TIMEOUT=10s             # таймаут одного скрейпа
-PROVIDER_METRICS_TARGETS=heavy|https://50.tk1tez.online/metrics|koi3la2Hae8aeFee;litellm|http://10.0.2.253:9400/metrics|
+PROVIDER_METRICS_TARGETS="heavy|https://50.tk1tez.online/metrics|koi3la2Hae8aeFee;litellm|http://10.0.2.253:9400/metrics"
 ```
 
 Формат `PROVIDER_METRICS_TARGETS`: записи `provider|url|apiKey`
 через `;` (apiKey необязателен; несколько URL одного провайдера —
-несколько записей). Собственные метрики скрапера:
+несколько записей). **Значение обязательно в кавычках** — при
+`source .env` символ `;` интерпретируется shell как разделитель
+команд. Собственные метрики скрапера:
 `provider_metrics_up{provider,url}`,
 `provider_metrics_scrape_errors_total{provider,url}`,
 `provider_metrics_last_scrape_timestamp_seconds{provider,url}`.
