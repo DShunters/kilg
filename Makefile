@@ -81,6 +81,10 @@ vet: ## Check code vet
 	@echo "Formatting code..."
 	go vet ./...
 
+.PHONY: frontend
+frontend: ## Build admin UI frontend (frontend/ -> internal/ui/static, AUD-37)
+	cd frontend && pnpm install --no-frozen-lockfile && pnpm run build
+
 docs: .install-swag ## Generating Swagger documentation
 	@echo "Using Swagger binary: $(SWAG_BIN)"
 	@test -x "$(SWAG_BIN)" || { \

@@ -1,0 +1,79 @@
+// types.ts — TypeScript-контракты API KILG (AUD-37).
+// Зеркалируют фактические Go-структуры (internal/protocol):
+// НЕ изобретаем поля — только подтверждённые контракты.
+
+/** Статусы jobs (internal/protocol/events.go). */
+export type JobStatus =
+  | "queued"
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+/** GET /v1/jobs, GET /v1/jobs/{id} — protocol.JobInfo. */
+export interface JobInfo {
+  id: string;
+  object?: string;
+  status: JobStatus | string;
+  provider?: string;
+  model?: string;
+  sequence: number;
+  created_at?: string;
+  updated_at?: string;
+  finish_reason?: string;
+  error?: string;
+  content?: string;
+  reasoning?: string;
+  tool_calls?: unknown[];
+  usage?: unknown;
+  reasoning_available: boolean;
+}
+
+/** GET /v1/jobs — {object:"list", data:[JobInfo]}. */
+export interface JobsList {
+  object: string;
+  data: JobInfo[];
+}
+
+/** protocol.ModelInfo — GET /v1/models. */
+export interface ModelInfo {
+  id: string;
+  object: string;
+  created: number;
+  owned_by: string;
+}
+
+/** GET /v1/models. */
+export interface ModelsList {
+  object: string;
+  data: ModelInfo[];
+}
+
+/** protocol.Event — SSE-события jobs (payload — произвольный JSON). */
+export interface JobEvent {
+  event_id?: string;
+  request_id: string;
+  sequence: number;
+  type: string;
+  provider?: string;
+  model?: string;
+  timestamp: string;
+  payload: unknown;
+}
+
+/** GET /ui/api/session. */
+export interface SessionResponse {
+  authenticated: boolean;
+  user?: string;
+  expires_at?: string;
+}
+
+/** GET /health, GET /ready. */
+export interface HealthResponse {
+  status: string;
+}
+
+/** Ошибка API gateway: {error:{message,type,code}}. */
+export interface ApiErrorBody {
+  error?: { message?: string; type?: string; code?: number };
+}

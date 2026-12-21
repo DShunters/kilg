@@ -3,11 +3,13 @@
 //
 // Пример:
 //
-//	go run ./cmd/videoask -video ~/Downloads/tiger.mp4 -prompt "Опиши видео" -model litellm -max-tokens 8000
-// 
-//      ./bin/videoask-kilg-darwin-amd64 -video ~/Downloads/tiger.mp4 -prompt "Опиши видео" -model heavy  -max-tokens 8000
+//		go run ./cmd/videoask -video ~/Downloads/tiger.mp4 -prompt "Опиши видео" -model litellm -max-tokens 8000
 //
-//      ./bin/videoask-kilg-darwin-amd64 -video ~/Downloads/tiger.mp4 -prompt "Опиши видео" -model litellm -max-tokens 4000
+//	     ./bin/videoask-kilg-darwin-amd64 -video ~/Downloads/tiger.mp4 \
+//	       -prompt "Опиши видео" -model heavy -max-tokens 8000
+//
+//	     ./bin/videoask-kilg-darwin-amd64 -video ~/Downloads/tiger.mp4 \
+//	       -prompt "Опиши видео" -model litellm -max-tokens 4000
 //
 // Стриминг (дельты на лету, reasoning на stderr):
 //

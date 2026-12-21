@@ -23,6 +23,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -44,6 +45,7 @@ import (
 	"github.com/kafka-llm-gateway/gateway/internal/providers/ollama"
 	"github.com/kafka-llm-gateway/gateway/internal/router"
 	"github.com/kafka-llm-gateway/gateway/internal/streaming"
+	"github.com/kafka-llm-gateway/gateway/internal/ui"
 )
 
 func main() {
@@ -52,6 +54,11 @@ func main() {
 
 	reg := prometheus.NewRegistry()
 	metrics := observability.NewMetrics(reg)
+
+	// AUD-37: административный UI (встроенный SPA + session-
+	// авторизация). Инициализация до defer'ов — паттерн os.Exit
+	// как у producer.
+	uiSrv := initUIServer(cfg, log)
 
 	producer, err := kafka.NewProducerWithOptions(
 		cfg.KafkaBrokers,
@@ -99,9 +106,13 @@ func main() {
 	srv := api.NewServer(cfg, producer, topics, rt, jm, dispatch, replay, metrics, log, provs)
 	srv.SetMetricsHandler(newMetricsHandler(reg))
 
+	// AUD-37: UI-mount оборачивает API handler: /ui/api/* и
+	// статика SPA — в UI, остальные пути — без изменений.
+	handler := selectHandler(srv.Handler(), uiSrv)
+
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           srv.Handler(),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -195,6 +206,54 @@ func kafkaTLS(cfg config.Config) kafka.TLSConfig {
 		CAFile:             cfg.KafkaTLSCAFile,
 		ServerName:         cfg.KafkaTLSServerName,
 	}
+}
+
+// initUIServer создаёт UI-сервер (AUD-37); при ошибке — os.Exit.
+// Возвращает nil, если UI выключен (UI_ENABLED=false).
+func initUIServer(
+	cfg config.Config,
+	log *slog.Logger,
+) *ui.Server {
+	if !cfg.UIEnabled {
+		return nil
+	}
+
+	uiSrv, uiErr := ui.New(ui.Config{
+		Enabled:  cfg.UIEnabled,
+		User:     cfg.UIAdminUser,
+		Password: cfg.UIAdminPassword,
+		Secret:   []byte(cfg.UISessionSecret),
+		TTL:      cfg.UISessionTTL,
+		Log:      log,
+	})
+	if uiErr != nil {
+		log.Error("ui init failed", "err", uiErr)
+		os.Exit(1)
+	}
+
+	if cfg.UIAdminUser == "admin" && cfg.UIAdminPassword == "admin" {
+		log.Warn(
+			"ui: default credentials admin:admin — set " +
+				"UI_ADMIN_USER/UI_ADMIN_PASSWORD in production",
+		)
+	}
+
+	log.Info(
+		"ui: admin interface enabled",
+		"user", cfg.UIAdminUser,
+		"path", "/",
+	)
+
+	return uiSrv
+}
+
+// selectHandler оборачивает API handler в UI-mount (AUD-37).
+func selectHandler(api http.Handler, uiSrv *ui.Server) http.Handler {
+	if uiSrv == nil {
+		return api
+	}
+
+	return uiSrv.Mount(api)
 }
 
 // newMetricsHandler builds the Prometheus handler for GET /metrics.

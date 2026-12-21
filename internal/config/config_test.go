@@ -393,3 +393,51 @@ func TestLoadProviderMetrics(t *testing.T) {
 		t.Errorf("targets wrong: %+v", cfg.ProviderMetricsTargets)
 	}
 }
+
+func TestUIConfigDefaults(t *testing.T) {
+	// AUD-37: дефолты.
+	cfg := Default()
+
+	if !cfg.UIEnabled ||
+		cfg.UIAdminUser != "admin" ||
+		cfg.UIAdminPassword != "admin" ||
+		cfg.UISessionTTL != 12*time.Hour {
+		t.Errorf("UI defaults wrong: %+v", cfg)
+	}
+}
+
+func TestLoadUIConfig(t *testing.T) {
+	keys := []string{
+		"UI_ENABLED",
+		"UI_ADMIN_USER",
+		"UI_ADMIN_PASSWORD",
+		"UI_SESSION_SECRET",
+		"UI_SESSION_TTL",
+	}
+
+	old := map[string]string{}
+
+	for _, k := range keys {
+		old[k] = os.Getenv(k)
+		defer os.Setenv(k, old[k])
+	}
+
+	os.Setenv("UI_ENABLED", "false")
+	os.Setenv("UI_ADMIN_USER", "ops")
+	os.Setenv("UI_ADMIN_PASSWORD", "pw")
+	os.Setenv("UI_SESSION_SECRET", "s3cr3t")
+	os.Setenv("UI_SESSION_TTL", "2h")
+
+	cfg := Load()
+
+	if cfg.UIEnabled {
+		t.Error("UI_ENABLED must be false")
+	}
+
+	if cfg.UIAdminUser != "ops" ||
+		cfg.UIAdminPassword != "pw" ||
+		cfg.UISessionSecret != "s3cr3t" ||
+		cfg.UISessionTTL != 2*time.Hour {
+		t.Errorf("UI env parse wrong: %+v", cfg)
+	}
+}

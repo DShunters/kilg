@@ -1,0 +1,459 @@
+// Package ui обслуживает административный веб-интерфейс KILG
+// (AUD-37): встроенный статический SPA, сессионная авторизация
+// (HMAC-cookie) и небольшой JSON API для login/logout/session.
+//
+// UI — аддитивный слой: существующее API и авторизация API_KEYS
+// не затрагиваются. Маршруты /ui/api/* и статические файлы
+// обслуживаются здесь, остальные пути делегируются нижележащему
+// handler'у gateway.
+package ui
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"mime"
+	"net/http"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	// CookieName — имя session-cookie.
+	CookieName = "kilg_session"
+
+	// DefaultSessionTTL — срок жизни сессии по умолчанию.
+	DefaultSessionTTL = 12 * time.Hour
+
+	// maxLoginBody — ограничение тела login-запроса (защита от
+	// абьювно больших payload).
+	maxLoginBody = 4 << 10
+
+	// apiPrefix — префикс UI API.
+	apiPrefix = "/ui/api/"
+)
+
+// Config — конфигурация UI.
+type Config struct {
+	// Enabled — включён ли UI (UI_ENABLED).
+	Enabled bool
+	// User — логин администратора (UI_ADMIN_USER).
+	User string
+	// Password — пароль администратора (UI_ADMIN_PASSWORD).
+	Password string
+	// Secret — ключ подписи сессий (UI_SESSION_SECRET). Пустой —
+	// случайный ключ на старте (сессии инвалидируются рестартом).
+	Secret []byte
+	// TTL — срок жизни сессии (UI_SESSION_TTL).
+	TTL time.Duration
+	// Log — логгер (необязателен).
+	Log *slog.Logger
+}
+
+// Server — handler UI.
+type Server struct {
+	cfg    Config
+	secret []byte
+	static fs.FS
+}
+
+// New создаёт UI-сервер. Ошибка возможна только при сбое
+// генерации случайного секрета.
+func New(cfg Config) (*Server, error) {
+	if cfg.TTL <= 0 {
+		cfg.TTL = DefaultSessionTTL
+	}
+
+	secret := cfg.Secret
+	if len(secret) == 0 {
+		secret = make([]byte, 32)
+
+		if _, err := rand.Read(secret); err != nil {
+			return nil, fmt.Errorf("ui: session secret: %w", err)
+		}
+
+		if cfg.Log != nil {
+			cfg.Log.Warn(
+				"ui: session secret is random — sessions are " +
+					"invalidated after restart; set UI_SESSION_SECRET " +
+					"to persist",
+			)
+		}
+	}
+
+	return &Server{
+		cfg:    cfg,
+		secret: secret,
+		static: staticFS(),
+	}, nil
+}
+
+// Mount оборачивает handler gateway: /ui/api/* обслуживает UI
+// API, статические файлы и «/» — SPA, остальные пути делегируются
+// next.
+func (s *Server) Mount(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+
+		switch {
+		case strings.HasPrefix(p, apiPrefix):
+			s.securityHeaders(w)
+			s.handleAPI(w, r)
+		case p == "/":
+			s.securityHeaders(w)
+			s.serveStatic(w, r, "index.html")
+		case isAssetPath(p):
+			s.securityHeaders(w)
+			s.serveStatic(w, r, strings.TrimPrefix(p, "/"))
+		default:
+			next.ServeHTTP(w, r)
+		}
+	})
+}
+
+// handleAPI маршрутизирует UI API.
+func (s *Server) handleAPI(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	switch r.URL.Path {
+	case apiPrefix + "login":
+		s.requireMethod(w, r, http.MethodPost)
+		s.handleLogin(w, r)
+	case apiPrefix + "logout":
+		s.requireMethod(w, r, http.MethodPost)
+		s.handleLogout(w, r)
+	case apiPrefix + "session":
+		s.requireMethod(w, r, http.MethodGet)
+		s.handleSession(w, r)
+	default:
+		writeJSONError(w, http.StatusNotFound, "not found")
+	}
+}
+
+// requireMethod проверяет HTTP-метод (405 с Allow).
+func (s *Server) requireMethod(
+	w http.ResponseWriter,
+	r *http.Request,
+	method string,
+) bool {
+	if r.Method == method {
+		return true
+	}
+
+	w.Header().Set("Allow", method)
+	writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+
+	return false
+}
+
+// handleLogin аутентифицирует администратора и ставит cookie.
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxLoginBody)
+
+	var req struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+
+	dec := json.NewDecoder(r.Body)
+
+	if err := dec.Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+
+	if req.Username == "" || req.Password == "" {
+		writeJSONError(w, http.StatusBadRequest,
+			"username and password are required")
+		return
+	}
+
+	if !s.credentialsOK(req.Username, req.Password) {
+		// Единое сообщение — не раскрываем, что угадано верно.
+		writeJSONError(w, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+
+	token, expires, err := s.issueToken(req.Username)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError,
+			"session error")
+		return
+	}
+
+	s.setSessionCookie(w, r, token, expires)
+
+	if s.cfg.Log != nil {
+		s.cfg.Log.Info("ui: login", "user", req.Username)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"user":       req.Username,
+		"expires_at": expires.UTC().Format(time.RFC3339),
+	})
+}
+
+// handleLogout гасит сессию.
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     CookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		Expires:  time.Unix(0, 0),
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleSession сообщает SPA, аутентифицирован ли текущий
+// пользователь. Отвечает всегда 200 — SPA использует это для
+// решения «LoginForm или приложение».
+func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
+	resp := map[string]any{"authenticated": false}
+
+	if user, expires, ok := s.sessionFromRequest(r); ok {
+		resp["authenticated"] = true
+		resp["user"] = user
+		resp["expires_at"] = expires.UTC().Format(time.RFC3339)
+	}
+
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// credentialsOK сравнивает учётные данные с конфигурацией.
+// Сравнение через SHA-256-дайджесты + constant-time hmac.Equal —
+// время сравнения не зависит от длины и содержимого.
+func (s *Server) credentialsOK(user, pass string) bool {
+	sumUser := sha256.Sum256([]byte(user))
+	sumCfgUser := sha256.Sum256([]byte(s.cfg.User))
+	sumPass := sha256.Sum256([]byte(pass))
+	sumCfgPass := sha256.Sum256([]byte(s.cfg.Password))
+
+	return hmac.Equal(sumUser[:], sumCfgUser[:]) &&
+		hmac.Equal(sumPass[:], sumCfgPass[:])
+}
+
+// issueToken создаёт подписанный session-token.
+func (s *Server) issueToken(user string) (string, time.Time, error) {
+	expires := time.Now().Add(s.cfg.TTL)
+
+	payload := user + "|" + strconv.FormatInt(expires.Unix(), 10)
+
+	mac := hmac.New(sha256.New, s.secret)
+	mac.Write([]byte(payload))
+
+	token := b64(payload) + "." + b64string(mac.Sum(nil))
+
+	return token, expires, nil
+}
+
+// parseToken проверяет подпись и срок token, возвращает user.
+func (s *Server) parseToken(value string) (string, time.Time, error) {
+	parts := strings.Split(value, ".")
+	if len(parts) != 2 {
+		return "", time.Time{}, errors.New("malformed token")
+	}
+
+	payload, err := unb64(parts[0])
+	if err != nil {
+		return "", time.Time{}, err
+	}
+
+	sig, err := unb64(parts[1])
+	if err != nil {
+		return "", time.Time{}, err
+	}
+
+	mac := hmac.New(sha256.New, s.secret)
+	mac.Write([]byte(payload))
+
+	if subtle.ConstantTimeCompare([]byte(sig), mac.Sum(nil)) != 1 {
+		return "", time.Time{}, errors.New("bad signature")
+	}
+
+	idx := strings.LastIndex(payload, "|")
+	if idx < 0 {
+		return "", time.Time{}, errors.New("malformed payload")
+	}
+
+	user := payload[:idx]
+
+	ts, err := strconv.ParseInt(payload[idx+1:], 10, 64)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+
+	expires := time.Unix(ts, 0)
+	if time.Now().After(expires) {
+		return "", time.Time{}, errors.New("token expired")
+	}
+
+	return user, expires, nil
+}
+
+// sessionFromRequest извлекает пользователя из cookie запроса.
+func (s *Server) sessionFromRequest(
+	r *http.Request,
+) (string, time.Time, bool) {
+	cookie, err := r.Cookie(CookieName)
+	if err != nil || cookie.Value == "" {
+		return "", time.Time{}, false
+	}
+
+	user, expires, err := s.parseToken(cookie.Value)
+	if err != nil {
+		return "", time.Time{}, false
+	}
+
+	return user, expires, true
+}
+
+// setSessionCookie ставит HttpOnly session-cookie.
+func (s *Server) setSessionCookie(
+	w http.ResponseWriter,
+	r *http.Request,
+	token string,
+	expires time.Time,
+) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     CookieName,
+		Value:    token,
+		Path:     "/",
+		MaxAge:   int(time.Until(expires).Seconds()),
+		Expires:  expires,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   r.TLS != nil,
+	})
+}
+
+// securityHeaders выставляет protective-заголовки для UI-ответов.
+func (s *Server) securityHeaders(w http.ResponseWriter) {
+	h := w.Header()
+	h.Set("Content-Security-Policy",
+		"default-src 'self'; script-src 'self'; style-src 'self' "+
+			"'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "+
+			"frame-ancestors 'none'; base-uri 'self'")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Referrer-Policy", "same-origin")
+}
+
+// serveStatic отдаёт файл из встроенного SPA.
+func (s *Server) serveStatic(
+	w http.ResponseWriter,
+	r *http.Request,
+	name string,
+) {
+	if !fs.ValidPath(name) {
+		writeJSONError(w, http.StatusNotFound, "not found")
+		return
+	}
+
+	data, err := fs.ReadFile(s.static, name)
+	if err != nil {
+		// index.html отсутствует — frontend ещё не собран.
+		if name == "index.html" {
+			s.serveNotBuilt(w)
+			return
+		}
+
+		writeJSONError(w, http.StatusNotFound, "not found")
+		return
+	}
+
+	ctype := mime.TypeByExtension(path.Ext(name))
+	if ctype == "" {
+		ctype = "application/octet-stream"
+	}
+
+	// charset=utf-8 для text/* добавляет net/http автоматически.
+	w.Header().Set("Content-Type", ctype)
+	// SPA без content-hash — не кэшируем строго, чтобы обновления
+	// доходили без ручного сброса кэша.
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
+// serveNotBuilt — fallback, когда SPA не собран.
+func (s *Server) serveNotBuilt(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(notBuiltHTML))
+}
+
+// notBuiltHTML — минимальная страница-заглушка.
+const notBuiltHTML = `<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<title>KILG UI — frontend not built</title></head>
+<body style="font-family:system-ui;padding:40px">
+<h1>KILG admin UI не собран</h1>
+<p>Выполните <code>make frontend</code> (Node + pnpm), затем
+пересоберите gateway (<code>make build-mac</code>) и перезапустите.</p>
+</body></html>`
+
+// isAssetPath разрешает только пути статических ассетов SPA
+// (белый список расширений, без path traversal).
+func isAssetPath(p string) bool {
+	name := strings.TrimPrefix(p, "/")
+	if name == "" || strings.Contains(name, "..") {
+		return false
+	}
+
+	switch path.Ext(name) {
+	case ".js", ".css", ".svg", ".png", ".ico", ".map", ".woff2":
+		return true
+	default:
+		return false
+	}
+}
+
+// writeJSON кодирует JSON-ответ.
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// writeJSONError — ошибка в формате API gateway.
+func writeJSONError(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]any{
+		"error": map[string]any{
+			"message": msg,
+			"type":    "invalid_request_error",
+			"code":    code,
+		},
+	})
+}
+
+func b64(s string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(s))
+}
+
+func b64string(b []byte) string {
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+func unb64(s string) (string, error) {
+	b, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		return "", err
+	}
+
+	return string(b), nil
+}

@@ -1,0 +1,399 @@
+package ui
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+)
+
+// testAdmin — логин тестового сервера (goconst).
+const testAdmin = "admin"
+
+// newTestServer — сервер с фиксированным секретом для тестов.
+func newTestServer(t *testing.T, ttl time.Duration) *Server {
+	t.Helper()
+
+	s, err := New(Config{
+		Enabled:  true,
+		User:     testAdmin,
+		Password: "secret-pass",
+		Secret:   []byte("test-secret"),
+		TTL:      ttl,
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	return s
+}
+
+// nextHandler — заглушка API gateway.
+func nextHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+		_, _ = w.Write([]byte("api"))
+	})
+}
+
+func TestLoginOK(t *testing.T) {
+	s := newTestServer(t, time.Hour)
+	h := s.Mount(nextHandler())
+
+	body := `{"username":"` + testAdmin + `","password":"secret-pass"}`
+
+	req := httptest.NewRequest(http.MethodPost, "/ui/api/login",
+		strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body)
+	}
+
+	var resp map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+
+	if resp["ok"] != true || resp["user"] != "admin" {
+		t.Errorf("resp = %v", resp)
+	}
+
+	assertSessionCookie(t, rec.Result().Cookies())
+}
+
+// assertSessionCookie проверяет attributes session-cookie.
+func assertSessionCookie(t *testing.T, cookies []*http.Cookie) {
+	t.Helper()
+
+	if len(cookies) != 1 || cookies[0].Name != CookieName {
+		t.Fatalf("cookies = %v", cookies)
+	}
+
+	c := cookies[0]
+	if !c.HttpOnly || c.SameSite != http.SameSiteLaxMode ||
+		c.Path != "/" || c.MaxAge <= 0 {
+		t.Errorf("cookie attrs wrong: %+v", c)
+	}
+}
+
+func TestLoginBadCredentials(t *testing.T) {
+	s := newTestServer(t, time.Hour)
+	h := s.Mount(nextHandler())
+
+	req := httptest.NewRequest(http.MethodPost, "/ui/api/login",
+		strings.NewReader(`{"username":"admin","password":"wrong"}`))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+
+	if !strings.Contains(rec.Body.String(), "invalid credentials") {
+		t.Errorf("body = %s", rec.Body)
+	}
+}
+
+func TestLoginMissingFields(t *testing.T) {
+	s := newTestServer(t, time.Hour)
+	h := s.Mount(nextHandler())
+
+	for _, body := range []string{
+		`{"username":"admin"}`,
+		`{"password":"x"}`,
+		`{}`,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/ui/api/login",
+			strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("body %s: status = %d, want 400", body, rec.Code)
+		}
+	}
+}
+
+func TestLoginInvalidJSON(t *testing.T) {
+	s := newTestServer(t, time.Hour)
+	h := s.Mount(nextHandler())
+
+	req := httptest.NewRequest(http.MethodPost, "/ui/api/login",
+		strings.NewReader(`{not json`))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestLoginBodyLimit(t *testing.T) {
+	s := newTestServer(t, time.Hour)
+	h := s.Mount(nextHandler())
+
+	big := `{"username":"` + strings.Repeat("a", maxLoginBody+10) +
+		`","password":"x"}`
+
+	req := httptest.NewRequest(http.MethodPost, "/ui/api/login",
+		strings.NewReader(big))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestLoginMethodNotAllowed(t *testing.T) {
+	s := newTestServer(t, time.Hour)
+	h := s.Mount(nextHandler())
+
+	req := httptest.NewRequest(http.MethodGet, "/ui/api/login", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d, want 405", rec.Code)
+	}
+
+	if rec.Header().Get("Allow") != http.MethodPost {
+		t.Errorf("Allow = %q", rec.Header().Get("Allow"))
+	}
+}
+
+func TestSessionEndpoint(t *testing.T) {
+	s := newTestServer(t, time.Hour)
+	h := s.Mount(nextHandler())
+
+	// Без cookie — authenticated=false (всегда 200).
+	req := httptest.NewRequest(http.MethodGet, "/ui/api/session", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+
+	var anon map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &anon)
+	if anon["authenticated"] != false {
+		t.Errorf("anon = %v", anon)
+	}
+
+	// С cookie — authenticated=true + user.
+	token, _, err := s.issueToken("admin")
+	if err != nil {
+		t.Fatalf("issueToken: %v", err)
+	}
+
+	req2 := httptest.NewRequest(http.MethodGet, "/ui/api/session", nil)
+	req2.AddCookie(&http.Cookie{Name: CookieName, Value: token})
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, req2)
+
+	var auth map[string]any
+	_ = json.Unmarshal(rec2.Body.Bytes(), &auth)
+	if auth["authenticated"] != true || auth["user"] != "admin" {
+		t.Errorf("auth = %v", auth)
+	}
+}
+
+func TestLogoutClearsCookie(t *testing.T) {
+	s := newTestServer(t, time.Hour)
+	h := s.Mount(nextHandler())
+
+	req := httptest.NewRequest(http.MethodPost, "/ui/api/logout", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].MaxAge != -1 {
+		t.Errorf("cookies = %v", cookies)
+	}
+}
+
+func TestAPIUnknownRoute(t *testing.T) {
+	s := newTestServer(t, time.Hour)
+	h := s.Mount(nextHandler())
+
+	req := httptest.NewRequest(http.MethodGet, "/ui/api/nope", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
+func TestMountDelegatesAPI(t *testing.T) {
+	s := newTestServer(t, time.Hour)
+	h := s.Mount(nextHandler())
+
+	for _, p := range []string{"/v1/models", "/health", "/metrics"} {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusTeapot {
+			t.Errorf("path %s: status = %d, want 418 (delegated)",
+				p, rec.Code)
+		}
+	}
+}
+
+func TestStaticServing(t *testing.T) {
+	s := newTestServer(t, time.Hour)
+	h := s.Mount(nextHandler())
+
+	// "/" — индекс SPA (после `make frontend` он существует).
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+
+	if !strings.Contains(rec.Body.String(), `id="app"`) &&
+		!strings.Contains(rec.Body.String(), "frontend not built") {
+		t.Errorf("unexpected index body: %s", rec.Body.String()[:80])
+	}
+}
+
+func TestStaticFallbackNotBuilt(t *testing.T) {
+	s := newTestServer(t, time.Hour)
+	// Подменяем FS на пустой — index.html отсутствует.
+	s.static = fstest.MapFS{".gitkeep": &fstest.MapFile{Data: []byte("")}}
+
+	h := s.Mount(nextHandler())
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+
+	if !strings.Contains(rec.Body.String(), "frontend not built") {
+		t.Errorf("fallback missing: %s", rec.Body.String()[:80])
+	}
+}
+
+func TestStaticAssetTraversal(t *testing.T) {
+	s := newTestServer(t, time.Hour)
+	h := s.Mount(nextHandler())
+
+	// path traversal через %%2e%2e не проходит валидацию имени.
+	req := httptest.NewRequest(http.MethodGet, "/..%2f..%2fetc", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	// "/..%2f.." не asset-путь (нет расширения) → делегирование
+	// в next (418) либо 404 — главное, неутечки файлов системы.
+	if rec.Code == http.StatusOK &&
+		strings.Contains(rec.Body.String(), "root:") {
+		t.Error("file leak via traversal")
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	s := newTestServer(t, time.Hour)
+	h := s.Mount(nextHandler())
+
+	req := httptest.NewRequest(http.MethodGet, "/ui/api/session", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	hh := rec.Header()
+	if !strings.Contains(hh.Get("Content-Security-Policy"), "default-src 'self'") {
+		t.Errorf("CSP = %q", hh.Get("Content-Security-Policy"))
+	}
+
+	if hh.Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("nosniff = %q", hh.Get("X-Content-Type-Options"))
+	}
+
+	if hh.Get("X-Frame-Options") != "DENY" {
+		t.Errorf("XFO = %q", hh.Get("X-Frame-Options"))
+	}
+}
+
+func TestTokenTampered(t *testing.T) {
+	s := newTestServer(t, time.Hour)
+
+	token, _, err := s.issueToken("admin")
+	if err != nil {
+		t.Fatalf("issueToken: %v", err)
+	}
+
+	parts := strings.Split(token, ".")
+	// Инвертируем символ в подписи.
+	sig := []byte(parts[1])
+	if sig[0] == 'A' {
+		sig[0] = 'B'
+	} else {
+		sig[0] = 'A'
+	}
+	parts[1] = string(sig)
+
+	if _, _, err := s.parseToken(strings.Join(parts, ".")); err == nil {
+		t.Error("tampered token accepted")
+	}
+}
+
+func TestTokenExpired(t *testing.T) {
+	s := newTestServer(t, time.Hour)
+
+	// Токен с уже истёкшим сроком.
+	payload := "admin|" + base64int(time.Now().Add(-time.Hour).Unix())
+	mac := hmacSHA256(s.secret, payload)
+	token := b64(payload) + "." + b64string(mac)
+
+	if _, _, err := s.parseToken(token); err == nil {
+		t.Error("expired token accepted")
+	}
+}
+
+func TestTokenWrongUserPayload(t *testing.T) {
+	s := newTestServer(t, time.Hour)
+
+	// Payload без «|».
+	payload := base64int(123) // просто другие байты
+	mac := hmacSHA256(s.secret, payload)
+	token := b64(payload) + "." + b64string(mac)
+
+	if _, _, err := s.parseToken(token); err == nil {
+		t.Error("payload without separator accepted")
+	}
+}
+
+// hmacSHA256 — хелпер для ручного подписывания в тестах.
+func hmacSHA256(secret []byte, payload string) []byte {
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte(payload))
+
+	return mac.Sum(nil)
+}
+
+// base64int — кодирование unix-timestamp в base64 (для тестовых
+// payload).
+func base64int(ts int64) string {
+	return base64.RawURLEncoding.EncodeToString(
+		[]byte(strconv.FormatInt(ts, 10)),
+	)
+}

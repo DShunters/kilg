@@ -38,3 +38,4 @@ internal/kafka/producer.go_bk
 internal/providers/heavy/client.go_bk
 internal/providers/openai_client.go_bk
 internal/worker/worker.go_bk
+frontend/node_modules/

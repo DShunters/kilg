@@ -54,6 +54,12 @@ type Config struct {
 	ProviderMetricsInterval time.Duration
 	ProviderMetricsTimeout  time.Duration
 	ProviderMetricsTargets  []providermetrics.Target
+	// UI* — административный веб-интерфейс (AUD-37).
+	UIEnabled       bool
+	UIAdminUser     string
+	UIAdminPassword string
+	UISessionSecret string
+	UISessionTTL    time.Duration
 
 	// Kafka TLS (AUD-25).
 	KafkaTLS           bool   // включить TLS к брокерам
@@ -124,6 +130,12 @@ func Default() Config {
 		ProviderMetricsInterval: 30 * time.Second,
 		ProviderMetricsTimeout:  10 * time.Second,
 
+		UIEnabled:       true,
+		UIAdminUser:     "admin",
+		UIAdminPassword: "admin",
+		UISessionSecret: "",
+		UISessionTTL:    12 * time.Hour,
+
 		HeavyBaseURL:   "https://deep.llm.net/v1",
 		HeavyModel:     "HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF:Q6_K_P",
 		HeavyTimeout:   2 * time.Hour,
@@ -184,6 +196,11 @@ func Load() Config {
 	c.KafkaMaxMessageBytes = getBytes("KAFKA_MAX_MESSAGE_BYTES", c.KafkaMaxMessageBytes)
 	c.KafkaRequestTimeout = getDuration("KAFKA_REQUEST_TIMEOUT", c.KafkaRequestTimeout)
 	c.KafkaLagInterval = getDuration("KAFKA_LAG_INTERVAL", c.KafkaLagInterval)
+	c.UIEnabled = getBool("UI_ENABLED", c.UIEnabled)
+	c.UIAdminUser = getEnv("UI_ADMIN_USER", c.UIAdminUser)
+	c.UIAdminPassword = getEnv("UI_ADMIN_PASSWORD", c.UIAdminPassword)
+	c.UISessionSecret = getEnv("UI_SESSION_SECRET", c.UISessionSecret)
+	c.UISessionTTL = getDuration("UI_SESSION_TTL", c.UISessionTTL)
 	c.ProviderMetricsEnabled = getBool("PROVIDER_METRICS_ENABLED", c.ProviderMetricsEnabled)
 	c.ProviderMetricsInterval = getDuration("PROVIDER_METRICS_INTERVAL", c.ProviderMetricsInterval)
 	c.ProviderMetricsTimeout = getDuration("PROVIDER_METRICS_TIMEOUT", c.ProviderMetricsTimeout)
