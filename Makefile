@@ -4,9 +4,11 @@ PROJECT_DOCS := $(PROJECT_DIR)/docs
 
 BINARY_NAME_GATEWAY := gateway
 BINARY_NAME_WORKER := worker
+BINARY_NAME_VIDEOASK := videoask
 
 BINARY_PATH_GATEWAY := $(PROJECT_BIN)/$(BINARY_NAME_GATEWAY)
 BINARY_PATH_WORKER := $(PROJECT_BIN)/$(BINARY_NAME_WORKER)
+BINARY_PATH_VIDEOASK := $(PROJECT_BIN)/$(BINARY_NAME_VIDEOASK)
 
 MOQ := $(PROJECT_BIN)/moq
 MOQ_VERSION := v0.3.1
@@ -114,8 +116,8 @@ test-race: ## Run race tests
 test-watch: ## Run tests in watch mode (requires watcher)
 	@go test -v ./... -watch
 
-.PHONY: test-coverage
-test-coverage: test ## Run tests with coverage report
+.PHONY: test-cover
+test-cover: test ## Run tests with coverage report
 	go tool cover -html=coverage.out -o coverage.html
 	@echo "Coverage report: coverage.html"
 	
@@ -140,7 +142,12 @@ build:  ## Builds for Linux (amd64) file name bin/gateway and bin/worker
                 go build \
                 -buildvcs=false \
                 -o $(BINARY_PATH_WORKER) \
-                ./cmd/worker
+		./cmd/worker \
+		&& \
+		go build \
+		-buildvcs=false \
+		-o $(BINARY_PATH_VIDEOASK) \
+		./cmd/videoask
 
 # Сборка для Linux (amd64)
 .PHONY: build-linux
@@ -155,7 +162,12 @@ build-linux: ## Builds for Linux (amd64) file name bin/gateway-kilg-linux-amd64 
 		go build \
 		-buildvcs=false \
 		-o $(PROJECT_BIN)/$(BINARY_NAME_WORKER)-kilg-linux-amd64 \
-		./cmd/worker
+		./cmd/worker \
+		&& \
+                go build \
+                -buildvcs=false \
+                -o $(BINARY_PATH_VIDEOASK) \
+                ./cmd/videoask
 
 # Сборка для MAC (amd64)
 .PHONY: build-mac
@@ -170,7 +182,12 @@ build-mac: ## Builds for Mac (amd64) file name bin/gateway-kilg-darwin-amd64 and
 	        go build \
 		-buildvcs=false \
 		-o $(PROJECT_BIN)/$(BINARY_NAME_WORKER)-kilg-darwin-amd64 \
-		./cmd/worker
+		./cmd/worker \
+		&& \
+		go build \
+		-buildvcs=false \
+		-o $(PROJECT_BIN)/$(BINARY_NAME_VIDEOASK)-kilg-darwin-amd64 \
+		./cmd/videoask
 
 .PHONY: build-ci
 build-ci: ## Builds for CI Linux (amd64) file name bin/gateway and bin/worker 
@@ -186,7 +203,13 @@ build-ci: ## Builds for CI Linux (amd64) file name bin/gateway and bin/worker
                 -buildvcs=false \
                 -ldflags "-s -w -X main.commit=$(CI_COMMIT_SHORT_SHA) -X main.buildDate=$(shell date -u +%Y-%m-%dT%H:%M:%SZ)" \
                 -o $(BINARY_PATH_WORKER) \
-                ./cmd/worker
+                ./cmd/worker \
+		&& \
+		go build \
+		-buildvcs=false \
+		-ldflags "-s -w -X main.commit=$(CI_COMMIT_SHORT_SHA) -X main.buildDate=$(shell date -u +%Y-%m-%dT%H:%M:%SZ)" \
+		-o $(BINARY_PATH_VIDEOASK) \
+		./cmd/videoask
 
 .PHONY: run
 run: build

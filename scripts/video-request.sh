@@ -2,10 +2,16 @@
 # video-request.sh — ОТСЛОЖЕННЫЙ (LEGACY, AUD-33) вариант
 # отправки видео-запросов в KILG gateway.
 #
+## Этот провайдер может переварить видео продолжительностью +30 сек и размером до 50 mb (Cколько максимум пока не понятно)
+# ./scripts/video-request.sh ./tiger.mp4 "Опиши видео" heavy 8000 
+#
+## Этот провайдер может переварить видео до 5 сек и до 5 mb
+# ./scripts/video-request.sh ./tiger.mp4 "Опиши видео" litellm 4000 
+#
 # Основная утилита теперь — Go-клиент:
 #
-#   go run ./cmd/videoask -video clip.mp4 -model litellm
-#   go run ./cmd/videoask -video clip.mp4 -stream -show-reasoning
+#   go run ./cmd/videoask -video clip.mp4 -prompt "Опиши видео"  -model litellm
+#   go run ./cmd/videoask -video clip.mp4 -prompt "Опиши видео"  -stream -show-reasoning
 #
 # (internal/videoask: context.Context, стриминг SSE, тесты).
 # Скрипт сохранён для обратной совместимости и не будет
@@ -33,6 +39,8 @@ VIDEO=${1:?usage: video-request.sh <video> [prompt] [model] [max_tokens]}
 PROMPT=${2:-Опиши видео}
 MODEL=${3:-litellm}
 MAX_TOKENS=${4:-8000}
+#MODEL=${3:-heavy}
+#MAX_TOKENS=${4:-32000}
 
 URL=${KILG_URL:-http://127.0.0.1:18080/v1/chat/completions}
 KEY=${KILG_KEY-mp123}

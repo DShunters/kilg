@@ -15,9 +15,13 @@ goprint.sh
 # Build artifacts
 /bin/gateway
 /bin/worker
+/bin/videoask
 /bin/golangci-lint
 /bin/*-darwin-amd64
 /bin/*-linux-amd64
+# артефакт голой go build в корне каталога репозитория
+/gateway
+
 
 # Coverage
 coverage.out
