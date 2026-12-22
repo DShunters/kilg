@@ -219,12 +219,13 @@ func initUIServer(
 	}
 
 	uiSrv, uiErr := ui.New(ui.Config{
-		Enabled:  cfg.UIEnabled,
-		User:     cfg.UIAdminUser,
-		Password: cfg.UIAdminPassword,
-		Secret:   []byte(cfg.UISessionSecret),
-		TTL:      cfg.UISessionTTL,
-		Log:      log,
+		Enabled:          cfg.UIEnabled,
+		User:             cfg.UIAdminUser,
+		Password:         cfg.UIAdminPassword,
+		Secret:           []byte(cfg.UISessionSecret),
+		TTL:              cfg.UISessionTTL,
+		WorkerMetricsURL: cfg.UIWorkerMetricsURL,
+		Log:              log,
 	})
 	if uiErr != nil {
 		log.Error("ui init failed", "err", uiErr)

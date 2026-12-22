@@ -23,13 +23,9 @@ import (
 	"github.com/kafka-llm-gateway/gateway/internal/router"
 )
 
+// Константы провайдеров (providerHeavy/providerLitellm/
+// providerOllama) объявлены в models.go — общие для кода и тестов.
 const (
-	// providerLiteLLM is the direct-route provider name in tests.
-	providerLiteLLM = "litellm"
-	// providerOllama is the ollama provider name in tests.
-	providerOllama = "ollama"
-	// providerHeavy is the default async provider name in tests.
-	providerHeavy = "heavy"
 	// embeddingsObject is the OpenAI-compatible list object.
 	embeddingsObject = "list"
 )
@@ -275,8 +271,8 @@ func TestChatDefaultModelAsync(t *testing.T) {
 
 func TestChatDirectRouteStreamsSSE(t *testing.T) {
 	srv := newTestServerWithProviders(t, map[string]providers.Provider{
-		providerLiteLLM: &fakeStreamProvider{
-			name:  providerLiteLLM,
+		providerLitellm: &fakeStreamProvider{
+			name:  providerLitellm,
 			model: "gemma-4",
 			events: []providers.ProviderEvent{
 				{Type: providers.EventRawSSE,
@@ -335,8 +331,8 @@ func TestChatDirectProviderNotConfigured(t *testing.T) {
 
 func TestChatDirectProviderError(t *testing.T) {
 	srv := newTestServerWithProviders(t, map[string]providers.Provider{
-		providerLiteLLM: &fakeStreamProvider{
-			name:  providerLiteLLM,
+		providerLitellm: &fakeStreamProvider{
+			name:  providerLitellm,
 			model: "gemma-4",
 			events: []providers.ProviderEvent{
 				{Type: providers.EventError,
@@ -469,8 +465,8 @@ func TestJobInfoIncludesFinalResult(t *testing.T) {
 const chatBodyNonStream = `{"model":"litellm","stream":false,
 	"messages":[{"role":"user","content":"hi"}]}`
 
-// providerLiteLLMModel is the fake upstream model name in direct tests.
-const providerLiteLLMModel = "litellm-model"
+// providerLitellmModel is the fake upstream model name in direct tests.
+const providerLitellmModel = "litellm-model"
 
 const providerCompletionJSON = `{"id":"chatcmpl-abc",
 	"object":"chat.completion","created":1793115291,
@@ -500,9 +496,9 @@ const providerChunkFinal = `{"id":"chatcmpl-ch","object":"chat.completion.chunk"
 // объектом chat.completion (non-streaming) -> 200 JSON по спеке.
 func TestChatJSONNonStreamingDirectRoute(t *testing.T) {
 	srv := newTestServerWithProviders(t, map[string]providers.Provider{
-		providerLiteLLM: &fakeStreamProvider{
-			name:  providerLiteLLM,
-			model: providerLiteLLMModel,
+		providerLitellm: &fakeStreamProvider{
+			name:  providerLitellm,
+			model: providerLitellmModel,
 			events: []providers.ProviderEvent{
 				{Type: providers.EventRawSSE, Raw: providerCompletionJSON},
 				{Type: providers.EventDone},
@@ -538,9 +534,9 @@ func TestChatJSONNonStreamingDirectRoute(t *testing.T) {
 // несмотря на stream:false -> Gateway агрегирует их в один JSON-ответ.
 func TestChatJSONNonStreamingChunksAccumulate(t *testing.T) {
 	srv := newTestServerWithProviders(t, map[string]providers.Provider{
-		providerLiteLLM: &fakeStreamProvider{
-			name:  providerLiteLLM,
-			model: providerLiteLLMModel,
+		providerLitellm: &fakeStreamProvider{
+			name:  providerLitellm,
+			model: providerLitellmModel,
 			events: []providers.ProviderEvent{
 				{Type: providers.EventRawSSE, Raw: providerChunkHello},
 				{Type: providers.EventRawSSE, Raw: providerChunkWorld},
@@ -575,9 +571,9 @@ func TestChatJSONNonStreamingChunksAccumulate(t *testing.T) {
 // (OpenAI Error schema) с кодом 502, а не SSE.
 func TestChatJSONNonStreamingDirectError(t *testing.T) {
 	srv := newTestServerWithProviders(t, map[string]providers.Provider{
-		providerLiteLLM: &fakeStreamProvider{
-			name:  providerLiteLLM,
-			model: providerLiteLLMModel,
+		providerLitellm: &fakeStreamProvider{
+			name:  providerLitellm,
+			model: providerLitellmModel,
 			err:   errors.New("boom"),
 		},
 	})
@@ -838,9 +834,9 @@ func TestChatJSONNonStreamingToolCalls(t *testing.T) {
 		"finish_reason":"tool_calls"}]}`
 
 	srv := newTestServerWithProviders(t, map[string]providers.Provider{
-		providerLiteLLM: &fakeStreamProvider{
-			name:  providerLiteLLM,
-			model: providerLiteLLMModel,
+		providerLitellm: &fakeStreamProvider{
+			name:  providerLitellm,
+			model: providerLitellmModel,
 			events: []providers.ProviderEvent{
 				{Type: providers.EventRawSSE, Raw: tcStart},
 				{Type: providers.EventRawSSE, Raw: tcArgs},
@@ -907,9 +903,9 @@ func TestChatJSONNonStreamingReasoning(t *testing.T) {
 		"finish_reason":"stop"}]}`
 
 	srv := newTestServerWithProviders(t, map[string]providers.Provider{
-		providerLiteLLM: &fakeStreamProvider{
-			name:  providerLiteLLM,
-			model: providerLiteLLMModel,
+		providerLitellm: &fakeStreamProvider{
+			name:  providerLitellm,
+			model: providerLitellmModel,
 			events: []providers.ProviderEvent{
 				{Type: providers.EventRawSSE, Raw: chunkReason},
 				{Type: providers.EventRawSSE, Raw: chunkFinal},
@@ -950,9 +946,9 @@ func TestChatJSONNonStreamingReasoning(t *testing.T) {
 // TestRequestBodyLimit: тело больше MaxRequestBytes -> 413 (AUD-06).
 func TestRequestBodyLimit(t *testing.T) {
 	srv := newTestServerWithProviders(t, map[string]providers.Provider{
-		providerLiteLLM: &fakeStreamProvider{
-			name:  providerLiteLLM,
-			model: providerLiteLLMModel,
+		providerLitellm: &fakeStreamProvider{
+			name:  providerLitellm,
+			model: providerLitellmModel,
 			events: []providers.ProviderEvent{
 				{Type: providers.EventDone},
 			},
@@ -1233,7 +1229,7 @@ func TestChatRoutingVisionSmallStaysDirect(t *testing.T) {
 	var last *providers.ChatRequest
 
 	prov := &fakeStreamProvider{
-		name:  providerLiteLLM,
+		name:  providerLitellm,
 		model: "gemma-vision",
 		events: []providers.ProviderEvent{
 			{Type: providers.EventRawSSE,
@@ -1242,7 +1238,7 @@ func TestChatRoutingVisionSmallStaysDirect(t *testing.T) {
 		},
 	}
 	srv.providers = map[string]providers.Provider{
-		providerLiteLLM: visionCapturingProvider{prov, &last},
+		providerLitellm: visionCapturingProvider{prov, &last},
 	}
 
 	body := `{"model":"litellm","stream":false,
@@ -1356,8 +1352,8 @@ func TestChatRoutingTextOnlyUnaffected(t *testing.T) {
 	srv, prod, _ := newTestServer(t)
 	srv.cfg.VisionDirectMaxBytes = 10
 	srv.providers = map[string]providers.Provider{
-		providerLiteLLM: &fakeStreamProvider{
-			name:  providerLiteLLM,
+		providerLitellm: &fakeStreamProvider{
+			name:  providerLitellm,
 			model: "gemma-test",
 			events: []providers.ProviderEvent{
 				{Type: providers.EventRawSSE,
@@ -1588,9 +1584,9 @@ func TestChatRoutingVideoShortStaysDirect(t *testing.T) {
 	var last *providers.ChatRequest
 
 	srv.providers = map[string]providers.Provider{
-		providerLiteLLM: visionCapturingProvider{
+		providerLitellm: visionCapturingProvider{
 			inner: &fakeStreamProvider{
-				name:  providerLiteLLM,
+				name:  providerLitellm,
 				model: "video-model",
 				events: []providers.ProviderEvent{
 					{Type: providers.EventRawSSE,
@@ -1682,8 +1678,8 @@ func TestChatRoutingVideoUnknownDurationGoesHeavy(t *testing.T) {
 func TestChatRoutingVideoTextOnlyUnaffected(t *testing.T) {
 	srv, prod, _ := newTestServer(t)
 	srv.providers = map[string]providers.Provider{
-		providerLiteLLM: &fakeStreamProvider{
-			name:  providerLiteLLM,
+		providerLitellm: &fakeStreamProvider{
+			name:  providerLitellm,
 			model: "gemma-test",
 			events: []providers.ProviderEvent{
 				{Type: providers.EventRawSSE,

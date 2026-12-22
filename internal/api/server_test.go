@@ -1117,3 +1117,66 @@ func TestAuthExtraUISession(t *testing.T) {
 		t.Fatalf("api key: status = %d, want 200", rec3.Code)
 	}
 }
+
+// TestModelsProviderContext — AUD-37: /v1/models отдаёт provider
+// и размер контекстного окна (additive fields, BC).
+func TestModelsProviderContext(t *testing.T) {
+	cfg := config.Default()
+	cfg.HeavyModel = "custom-heavy-model"
+	cfg.LiteLLMModel = "custom-litellm-model"
+	cfg.OllamaModel = "custom-ollama-model"
+	cfg.HeavyContextSize = 32768
+	cfg.LiteLLMContextSize = 16384
+	cfg.OllamaContextSize = 0 // unknown — UI покажет "—"
+
+	prod := kafka.NewFakeProducer()
+	reader := kafka.NewFakeReader()
+	topics := kafka.Topics{Requests: "r", Events: "e", Completed: "c", Failed: "f", DLQ: "d"}
+	reg := prometheus.NewRegistry()
+	metrics := observability.NewMetrics(reg)
+	jm := jobs.NewManager(jobs.NewMemoryStore())
+	dispatch := streaming.NewDispatcher(1024)
+	rt := router.New(cfg)
+	srv := NewServer(cfg, prod, topics, rt, jm, dispatch, reader, metrics, testLogger(), nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+
+	var list protocol.ModelsList
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	byID := map[string]protocol.ModelInfo{}
+	for _, m := range list.Data {
+		byID[m.ID] = m
+	}
+
+	cases := []struct {
+		id     string
+		prov   string
+		ctxLen int64
+	}{
+		{"heavy", providerHeavy, 32768},
+		{"custom-heavy-model", providerHeavy, 32768},
+		{"litellm", providerLitellm, 16384},
+		{"custom-ollama-model", providerOllama, 0},
+	}
+
+	for _, c := range cases {
+		m, ok := byID[c.id]
+		if !ok {
+			t.Errorf("model %q not found", c.id)
+			continue
+		}
+		if m.Provider != c.prov || m.ContextLength != c.ctxLen {
+			t.Errorf("model %q: provider=%q ctx=%d, want %q/%d",
+				c.id, m.Provider, m.ContextLength, c.prov, c.ctxLen)
+		}
+	}
+}

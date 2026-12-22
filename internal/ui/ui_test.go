@@ -397,3 +397,78 @@ func base64int(ts int64) string {
 		[]byte(strconv.FormatInt(ts, 10)),
 	)
 }
+
+// TestWorkerMetrics — AUD-37: proxy worker /metrics.
+func TestWorkerMetrics(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("kafka_consumer_lag 5\n"))
+		},
+	))
+	defer upstream.Close()
+
+	// Без worker URL — 503.
+	sNoURL := newTestServer(t, time.Hour)
+	hNoURL := sNoURL.Mount(nextHandler())
+
+	// С worker URL.
+	s := newTestServer(t, time.Hour)
+	s.cfg.WorkerMetricsURL = upstream.URL
+	h := s.Mount(nextHandler())
+
+	// 401 без сессии.
+	req := httptest.NewRequest(http.MethodGet, "/ui/api/worker-metrics", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("no session: status = %d, want 401", rec.Code)
+	}
+
+	// С сессией — 200 + тело upstream.
+	body := `{"username":"` + testAdmin + `","password":"secret-pass"}`
+	lreq := httptest.NewRequest(http.MethodPost, "/ui/api/login", strings.NewReader(body))
+	lrec := httptest.NewRecorder()
+	h.ServeHTTP(lrec, lreq)
+	cookies := lrec.Result().Cookies()
+
+	req2 := httptest.NewRequest(http.MethodGet, "/ui/api/worker-metrics", nil)
+	for _, c := range cookies {
+		req2.AddCookie(c)
+	}
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, req2)
+
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("session: status = %d, want 200", rec2.Code)
+	}
+
+	if !strings.Contains(rec2.Body.String(), "kafka_consumer_lag 5") {
+		t.Errorf("body = %q", rec2.Body.String())
+	}
+
+	// Пустой URL — 503.
+	req3 := httptest.NewRequest(http.MethodGet, "/ui/api/worker-metrics", nil)
+	for _, c := range cookies {
+		req3.AddCookie(c)
+	}
+	rec3 := httptest.NewRecorder()
+	hNoURL.ServeHTTP(rec3, req3)
+	if rec3.Code != http.StatusServiceUnavailable {
+		t.Fatalf("no worker url: status = %d, want 503", rec3.Code)
+	}
+
+	// Недостижимый worker — 502.
+	sBad := newTestServer(t, time.Hour)
+	sBad.cfg.WorkerMetricsURL = "http://127.0.0.1:1/metrics"
+	hBad := sBad.Mount(nextHandler())
+
+	req4 := httptest.NewRequest(http.MethodGet, "/ui/api/worker-metrics", nil)
+	for _, c := range cookies {
+		req4.AddCookie(c)
+	}
+	rec4 := httptest.NewRecorder()
+	hBad.ServeHTTP(rec4, req4)
+	if rec4.Code != http.StatusBadGateway {
+		t.Fatalf("bad worker: status = %d, want 502", rec4.Code)
+	}
+}

@@ -7,6 +7,14 @@ import (
 	"github.com/kafka-llm-gateway/gateway/internal/protocol"
 )
 
+// Константы полей/провайдеров (goconst, AUD-37).
+const (
+	providerHeavy   = "heavy"
+	providerLitellm = "litellm"
+	providerOllama  = "ollama"
+	fieldStatus     = "status"
+)
+
 // handleModels implements GET /v1/models.
 //
 // @Summary List models
@@ -25,14 +33,33 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		seen[id] = true
+		provider, ctxLen := s.modelProviderInfo(id)
 		data = append(data, protocol.ModelInfo{
-			ID:      id,
-			Object:  "model",
-			Created: now,
-			OwnedBy: "gateway",
+			ID:            id,
+			Object:        fieldModel,
+			Created:       now,
+			OwnedBy:       "gateway",
+			Provider:      provider,
+			ContextLength: ctxLen,
 		})
 	}
 	writeJSON(w, http.StatusOK, protocol.ModelsList{Object: "list", Data: data})
+}
+
+// modelProviderInfo maps a model id to its provider and context
+// window size (AUD-37 UI). Unknown models get empty provider and
+// 0 context length (UI shows "—" — no fabricated data).
+func (s *Server) modelProviderInfo(id string) (string, int64) {
+	switch id {
+	case providerHeavy, s.cfg.HeavyModel:
+		return providerHeavy, int64(s.cfg.HeavyContextSize)
+	case providerLitellm, s.cfg.LiteLLMModel:
+		return providerLitellm, int64(s.cfg.LiteLLMContextSize)
+	case providerOllama, s.cfg.OllamaModel:
+		return providerOllama, int64(s.cfg.OllamaContextSize)
+	default:
+		return "", 0
+	}
 }
 
 // handleGetModel implements GET /v1/models/{id}.
@@ -50,11 +77,14 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	for _, mid := range s.router.Models() {
 		if mid == id {
+			provider, ctxLen := s.modelProviderInfo(id)
 			writeJSON(w, http.StatusOK, protocol.ModelInfo{
-				ID:      id,
-				Object:  "model",
-				Created: time.Now().Unix(),
-				OwnedBy: "gateway",
+				ID:            id,
+				Object:        fieldModel,
+				Created:       time.Now().Unix(),
+				OwnedBy:       "gateway",
+				Provider:      provider,
+				ContextLength: ctxLen,
 			})
 			return
 		}
@@ -71,7 +101,7 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 // @Success 200 {object} map[string]string
 // @Router /health [get]
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	writeJSON(w, http.StatusOK, map[string]string{fieldStatus: "ok"})
 }
 
 // handleReady implements GET /ready.
@@ -83,7 +113,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 // @Success 200 {object} map[string]string
 // @Router /ready [get]
 func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+	writeJSON(w, http.StatusOK, map[string]string{fieldStatus: "ready"})
 }
 
 // handleMetrics implements GET /metrics (Prometheus).

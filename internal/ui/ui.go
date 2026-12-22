@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"mime"
@@ -55,15 +56,20 @@ type Config struct {
 	Secret []byte
 	// TTL — срок жизни сессии (UI_SESSION_TTL).
 	TTL time.Duration
+	// WorkerMetricsURL — worker /metrics для Kafka-дашборда
+	// (UI_WORKER_METRICS_URL): kafka_consumer_lag экспортируется
+	// только worker'ом. Пустая строка — endpoint выключен (503).
+	WorkerMetricsURL string
 	// Log — логгер (необязателен).
 	Log *slog.Logger
 }
 
 // Server — handler UI.
 type Server struct {
-	cfg    Config
-	secret []byte
-	static fs.FS
+	cfg          Config
+	secret       []byte
+	static       fs.FS
+	workerClient *http.Client
 }
 
 // New создаёт UI-сервер. Ошибка возможна только при сбое
@@ -94,6 +100,9 @@ func New(cfg Config) (*Server, error) {
 		cfg:    cfg,
 		secret: secret,
 		static: staticFS(),
+		workerClient: &http.Client{
+			Timeout: 5 * time.Second,
+		},
 	}, nil
 }
 
@@ -135,6 +144,9 @@ func (s *Server) handleAPI(
 	case apiPrefix + "session":
 		s.requireMethod(w, r, http.MethodGet)
 		s.handleSession(w, r)
+	case apiPrefix + "worker-metrics":
+		s.requireMethod(w, r, http.MethodGet)
+		s.handleWorkerMetrics(w, r)
 	default:
 		writeJSONError(w, http.StatusNotFound, "not found")
 	}
@@ -320,6 +332,81 @@ func (s *Server) sessionFromRequest(
 	}
 
 	return user, expires, true
+}
+
+// requireSession — 401, если запрос без валидной сессии.
+func (s *Server) requireSession(
+	w http.ResponseWriter,
+	r *http.Request,
+) bool {
+	if _, _, ok := s.sessionFromRequest(r); ok {
+		return true
+	}
+
+	writeJSONError(w, http.StatusUnauthorized, "authentication required")
+
+	return false
+}
+
+// handleWorkerMetrics проксирует worker /metrics (AUD-37):
+// kafka_consumer_lag экспортируется только worker'ом, а UI читает
+// единственный gateway-порт. Session-only endpoint: URL берётся
+// из конфигурации (не из запроса) — SSRF-поверхности нет.
+func (s *Server) handleWorkerMetrics(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	if !s.requireSession(w, r) {
+		return
+	}
+
+	if s.cfg.WorkerMetricsURL == "" {
+		writeJSONError(
+			w,
+			http.StatusServiceUnavailable,
+			"worker metrics URL not configured",
+		)
+
+		return
+	}
+
+	req, err := http.NewRequestWithContext(
+		r.Context(), http.MethodGet, s.cfg.WorkerMetricsURL, nil,
+	)
+	if err != nil {
+		writeJSONError(w, http.StatusBadGateway, "invalid worker URL")
+
+		return
+	}
+
+	resp, err := s.workerClient.Do(req)
+	if err != nil {
+		writeJSONError(w, http.StatusBadGateway, "worker unreachable")
+
+		return
+	}
+
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		writeJSONError(
+			w,
+			http.StatusBadGateway,
+			"worker metrics: HTTP "+strconv.Itoa(resp.StatusCode),
+		)
+
+		return
+	}
+
+	ctype := resp.Header.Get("Content-Type")
+	if ctype == "" {
+		ctype = "text/plain; version=0.0.4; charset=utf-8"
+	}
+
+	w.Header().Set("Content-Type", ctype)
+	w.Header().Set("Cache-Control", "no-cache")
+
+	_, _ = io.Copy(w, resp.Body)
 }
 
 // ValidateRequest проверяет session-cookie запроса (для

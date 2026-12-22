@@ -388,3 +388,35 @@ body[data-density="compact"] table.data th { padding: 4px 8px; }
   .main { padding: 14px; }
   .hero h2 { font-size: 22px; }
 }
+/* ---------- Плитки метрик (Providers, AUD-37) ---------- */
+
+.tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+
+.tile {
+  padding: 10px 12px; border-radius: 10px;
+  background: var(--bg-2); border: 1px solid var(--border);
+  border-left: 3px solid var(--success);
+}
+
+.tile .tile-lbl { font-size: 11px; color: var(--text-2); margin-bottom: 3px; }
+.tile .tile-val { font-size: 16px; font-weight: 700; }
+.tile .tile-sub { font-size: 10.5px; color: var(--text-2); margin-top: 2px; }
+
+.tile.lvl-warn { border-left-color: var(--warning); }
+.tile.lvl-warn .tile-val { color: var(--warning); }
+.tile.lvl-crit { border-left-color: var(--error); }
+.tile.lvl-crit .tile-val { color: var(--error); }
+.tile.lvl-na { border-left-color: var(--text-2); }
+.tile.lvl-na .tile-val { color: var(--text-2); font-weight: 500; }
+
+/* ---------- Оповещения ---------- */
+
+.alert-row {
+  display: flex; align-items: flex-start; gap: 8px;
+  font-size: 13px; padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.alert-row:last-child { border-bottom: none; }
+.alert-row.crit { color: var(--error); }
+.alert-row.warn { color: var(--warning); }

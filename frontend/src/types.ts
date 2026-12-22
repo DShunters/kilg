@@ -41,6 +41,10 @@ export interface ModelInfo {
   object: string;
   created: number;
   owned_by: string;
+  /** Провайдер модели (AUD-37; additive field). */
+  provider?: string;
+  /** Размер контекстного окна, токенов (0/отсутствует — неизвестен). */
+  context_length?: number;
 }
 
 /** GET /v1/models. */

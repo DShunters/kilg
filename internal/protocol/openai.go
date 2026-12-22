@@ -264,6 +264,10 @@ type ModelInfo struct {
 	Object  string `json:"object"`
 	Created int64  `json:"created"`
 	OwnedBy string `json:"owned_by"`
+	// Provider and context window size (AUD-37 UI).
+	// Additive fields: older clients ignore them (BC).
+	Provider      string `json:"provider,omitempty"`
+	ContextLength int64  `json:"context_length,omitempty"`
 }
 
 // ModelsList is the /v1/models response.

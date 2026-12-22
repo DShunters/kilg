@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
@@ -394,4 +395,82 @@ func TestScraperGarbageExposition(t *testing.T) {
 		!strings.Contains(err.Error(), "text") {
 		t.Fatalf("gather after garbage: %v", err)
 	}
+}
+
+// TestScraperParallelIsolation — AUD-37: targets скрейпятся
+// параллельно; медленный endpoint не блокирует быстрые (у каждого
+// независимый таймаут).
+func TestScraperParallelIsolation(t *testing.T) {
+	slow := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-time.After(2 * time.Second):
+			case <-r.Context().Done():
+			}
+			_, _ = w.Write([]byte("llamacpp:requests_processing 0\n"))
+		},
+	))
+	defer slow.Close()
+
+	fast := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("llamacpp:requests_processing 1\n"))
+		},
+	))
+	defer fast.Close()
+
+	reg := testRegistry()
+
+	s := New(Config{
+		Targets: []Target{
+			{Provider: "slowprov", URL: slow.URL},
+			{Provider: "fastprov", URL: fast.URL},
+		},
+		Timeout: 300 * time.Millisecond,
+		Log:     slog.Default(),
+	}, reg)
+
+	s.scrapeOnce(context.Background())
+
+	up := upGaugesByProvider(t, reg)
+
+	if up["fastprov"] != 1 {
+		t.Errorf("fastprov up = %v, want 1 (не должен голодать)", up["fastprov"])
+	}
+
+	if up["slowprov"] != 0 {
+		t.Errorf("slowprov up = %v, want 0 (таймаут изолирован)", up["slowprov"])
+	}
+}
+
+// upGaugesByProvider — provider → значение provider_metrics_up.
+func upGaugesByProvider(
+	t *testing.T,
+	reg *prometheus.Registry,
+) map[string]float64 {
+	t.Helper()
+
+	fams, err := reg.Gather()
+	if err != nil {
+		t.Fatalf("gather: %v", err)
+	}
+
+	up := map[string]float64{}
+
+	for _, f := range fams {
+		if f.GetName() != "provider_metrics_up" {
+			continue
+		}
+		for _, m := range f.GetMetric() {
+			prov := ""
+			for _, l := range m.GetLabel() {
+				if l.GetName() == "provider" {
+					prov = l.GetValue()
+				}
+			}
+			up[prov] = m.GetGauge().GetValue()
+		}
+	}
+
+	return up
 }

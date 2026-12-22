@@ -83,7 +83,23 @@ vet: ## Check code vet
 
 .PHONY: frontend
 frontend: ## Build admin UI frontend (frontend/ -> internal/ui/static, AUD-37)
-	cd frontend && pnpm install --no-frozen-lockfile && pnpm run build
+	@command -v node >/dev/null 2>&1 || { \
+		echo "ERROR: node not found in PATH. Install Node.js 20+ (brew install node)."; \
+		echo "NOTE: the prebuilt SPA is already committed in internal/ui/static/ —"; \
+		echo "      'make frontend' is only required after changing frontend/src."; \
+		exit 1; \
+	}; \
+	if command -v pnpm >/dev/null 2>&1; then \
+		cd frontend && pnpm install --no-frozen-lockfile && pnpm run build; \
+	elif command -v npx >/dev/null 2>&1; then \
+		echo "pnpm not found — falling back to npx tsc (no global install needed)."; \
+		cd frontend && npx --yes -p typescript@5.9.3 tsc -p tsconfig.json && node copy-assets.mjs; \
+	else \
+		echo "ERROR: neither pnpm nor npx found in PATH. Install Node.js 20+."; \
+		echo "NOTE: the prebuilt SPA is already committed in internal/ui/static/ —"; \
+		echo "      'make frontend' is only required after changing frontend/src."; \
+		exit 1; \
+	fi
 
 docs: .install-swag ## Generating Swagger documentation
 	@echo "Using Swagger binary: $(SWAG_BIN)"

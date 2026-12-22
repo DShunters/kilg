@@ -48,13 +48,17 @@ export async function renderDashboard(container) {
     });
     let data;
     let jobs = null;
+    let workerLag = null;
+    const alerts = [];
     try {
         const results = await Promise.allSettled([
             getText("/metrics"),
             get("/v1/jobs"),
+            getText("/ui/api/worker-metrics"),
         ]);
         const mRes = results[0];
         const jRes = results[1];
+        const wRes = results[2];
         if (mRes.status === "rejected") {
             renderKpiError(mRes.reason);
             return;
@@ -62,18 +66,73 @@ export async function renderDashboard(container) {
         data = parsePrometheus(mRes.value);
         if (jRes.status === "fulfilled")
             jobs = jRes.value;
+        if (wRes.status === "fulfilled") {
+            const wData = parsePrometheus(wRes.value);
+            workerLag = sumMetric(wData, "kafka_consumer_lag");
+        }
+        else {
+            alerts.push({
+                level: "warn",
+                text: "Worker-метрики недоступны (kafka_consumer_lag): " +
+                    (wRes.reason instanceof Error ? wRes.reason.message : "неизвестная ошибка"),
+            });
+        }
     }
     catch (e) {
         renderKpiError(e);
         return;
     }
-    const kpis = computeKpis(data, jobs);
+    // Алерты доступности провайдеров (provider_metrics_up=0).
+    collectProviderAlerts(data, alerts);
+    // Честное состояние «нет трафика».
+    const anyRequests = data.families.has("llm_requests_total");
+    if (!anyRequests) {
+        alerts.push({
+            level: "warn",
+            text: "Запросов с момента старта шлюза ещё не было — счётчики " +
+                "llm_requests_total и гистограмма латентности появятся после первого запроса.",
+        });
+    }
+    const kpis = computeKpis(data, jobs, workerLag);
     renderKpis(kpis);
+    renderDashAlerts(alerts);
     renderThroughput(data);
     renderProviderStreams(data);
 }
+/** Алерты provider_metrics_up=0. */
+function collectProviderAlerts(data, alerts) {
+    const fam = data.families.get("provider_metrics_up");
+    if (!fam)
+        return;
+    for (const s of fam.samples) {
+        if (s.value >= 1)
+            continue;
+        alerts.push({
+            level: "crit",
+            text: "Провайдер " + (s.labels["provider"] ?? "?") +
+                ": метрики недоступны (" + (s.labels["url"] ?? "") + ")",
+        });
+    }
+}
+/** Баннер оповещений дашборда. */
+function renderDashAlerts(alerts) {
+    const kpis = document.getElementById("kpis");
+    if (!kpis || alerts.length === 0)
+        return;
+    const box = document.createElement("div");
+    box.className = "card";
+    box.style.cssText = "margin-top:14px;border-color:var(--warning)";
+    box.innerHTML =
+        '<div class="card-head"><h3>Оповещения (' + alerts.length + ")</h3></div>" +
+            alerts
+                .map((a) => '<div class="alert-row ' + (a.level === "crit" ? "crit" : "warn") + '">' +
+                '<span class="dot ' + (a.level === "crit" ? "err" : "warn") + '"></span>' +
+                esc(a.text) + "</div>")
+                .join("");
+    kpis.parentNode?.insertBefore(box, kpis.nextSibling);
+}
 /** KPI из данных. */
-function computeKpis(data, jobs) {
+function computeKpis(data, jobs, workerLag) {
     const completed = sumMetric(data, "llm_requests_total", { status: "completed" });
     const failed = sumMetric(data, "llm_requests_total", { status: "failed" });
     const totalTerminal = completed !== null || failed !== null
@@ -90,7 +149,9 @@ function computeKpis(data, jobs) {
         ? jobs.data.filter((j) => j.status === "queued" || j.status === "running").length
         : null;
     const errRate = tracker.rate(data, "llm_requests_failed_total");
-    const lag = sumMetric(data, "kafka_consumer_lag");
+    // kafka_consumer_lag экспортируется только worker'ом —
+    // берём из worker-metrics proxy (AUD-37).
+    const lag = workerLag ?? sumMetric(data, "kafka_consumer_lag");
     const avail = (v, suffix = "") => v === null ? "—" : v + suffix;
     return [
         {
@@ -144,7 +205,8 @@ function computeKpis(data, jobs) {
             id: "lag", label: "Kafka Consumer Lag",
             value: lag === null ? "—" : fmtNum(lag),
             tone: "green", icon: ICONS.kafka, href: "/kafka",
-            tooltip: "Сумма kafka_consumer_lag{topic,partition} (worker, AUD-34).",
+            tooltip: "Сумма kafka_consumer_lag{topic,partition} — из " +
+                "/ui/api/worker-metrics (worker экспортирует лаг, AUD-34).",
         },
     ];
 }

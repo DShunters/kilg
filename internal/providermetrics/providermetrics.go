@@ -230,26 +230,56 @@ func (s *Scraper) Run(ctx context.Context) {
 
 // scrapeOnce выполняет один цикл скрейпа всех targets.
 func (s *Scraper) scrapeOnce(ctx context.Context) {
+	// AUD-37: параллельный скрейп targets — один медленный
+	// endpoint больше не блокирует остальные (у каждого target'а
+	// независимый таймаут, цикл не растягивается на sum timeouts).
+	type result struct {
+		target   Target
+		families []*dto.MetricFamily
+		err      error
+	}
+
+	results := make([]result, len(s.targets))
+
+	var wg sync.WaitGroup
+
+	for i, target := range s.targets {
+		wg.Add(1)
+
+		go func(i int, target Target) {
+			defer wg.Done()
+
+			families, err := s.scrapeTarget(ctx, target)
+
+			results[i] = result{
+				target:   target,
+				families: families,
+				err:      err,
+			}
+		}(i, target)
+	}
+
+	wg.Wait()
+
 	merged := map[string][]*dto.MetricFamily{}
 
-	for _, target := range s.targets {
-		families, err := s.scrapeTarget(ctx, target)
-
-		if err != nil {
+	for _, res := range results {
+		if res.err != nil {
 			s.log.Warn(
 				"provider metrics scrape failed",
-				"provider", target.Provider,
-				"url", target.URL,
-				"err", err,
+				"provider", res.target.Provider,
+				"url", res.target.URL,
+				"err", res.err,
 			)
-			s.recordFailure(target)
+			s.recordFailure(res.target)
+
 			continue
 		}
 
-		s.recordSuccess(target)
+		s.recordSuccess(res.target)
 
-		merged[target.Provider] = append(
-			merged[target.Provider], families...,
+		merged[res.target.Provider] = append(
+			merged[res.target.Provider], res.families...,
 		)
 	}
 

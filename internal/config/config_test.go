@@ -441,3 +441,35 @@ func TestLoadUIConfig(t *testing.T) {
 		t.Errorf("UI env parse wrong: %+v", cfg)
 	}
 }
+
+// TestLoadContextConfig — AUD-37: размеры контекстных окон и
+// worker URL метрик.
+func TestLoadContextConfig(t *testing.T) {
+	keys := []string{
+		"HEAVY_CONTEXT_SIZE",
+		"LITELLM_CONTEXT_SIZE",
+		"OLLAMA_CONTEXT_SIZE",
+		"UI_WORKER_METRICS_URL",
+	}
+
+	old := map[string]string{}
+
+	for _, k := range keys {
+		old[k] = os.Getenv(k)
+		defer os.Setenv(k, old[k])
+	}
+
+	os.Setenv("HEAVY_CONTEXT_SIZE", "32768")
+	os.Setenv("LITELLM_CONTEXT_SIZE", "16384")
+	os.Setenv("OLLAMA_CONTEXT_SIZE", "131072")
+	os.Setenv("UI_WORKER_METRICS_URL", "http://worker:18081/metrics")
+
+	cfg := Load()
+
+	if cfg.HeavyContextSize != 32768 ||
+		cfg.LiteLLMContextSize != 16384 ||
+		cfg.OllamaContextSize != 131072 ||
+		cfg.UIWorkerMetricsURL != "http://worker:18081/metrics" {
+		t.Errorf("context/worker config wrong: %+v", cfg)
+	}
+}

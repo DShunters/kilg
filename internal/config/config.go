@@ -61,6 +61,16 @@ type Config struct {
 	UISessionSecret string
 	UISessionTTL    time.Duration
 
+	// Context window sizes per provider (AUD-37 UI):
+	// 0 = unknown, UI shows "—".
+	HeavyContextSize   int
+	LiteLLMContextSize int
+	OllamaContextSize  int
+
+	// UIWorkerMetricsURL — worker /metrics for the UI Kafka
+	// dashboard (kafka_consumer_lag exported only by worker).
+	UIWorkerMetricsURL string
+
 	// Kafka TLS (AUD-25).
 	KafkaTLS           bool   // включить TLS к брокерам
 	KafkaTLSInsecure   bool   // не проверять сертификат (self-signed)
@@ -136,6 +146,11 @@ func Default() Config {
 		UISessionSecret: "",
 		UISessionTTL:    12 * time.Hour,
 
+		HeavyContextSize:   0,
+		LiteLLMContextSize: 0,
+		OllamaContextSize:  0,
+		UIWorkerMetricsURL: "http://127.0.0.1:18081/metrics",
+
 		HeavyBaseURL:   "https://deep.llm.net/v1",
 		HeavyModel:     "HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF:Q6_K_P",
 		HeavyTimeout:   2 * time.Hour,
@@ -201,6 +216,10 @@ func Load() Config {
 	c.UIAdminPassword = getEnv("UI_ADMIN_PASSWORD", c.UIAdminPassword)
 	c.UISessionSecret = getEnv("UI_SESSION_SECRET", c.UISessionSecret)
 	c.UISessionTTL = getDuration("UI_SESSION_TTL", c.UISessionTTL)
+	c.HeavyContextSize = getInt("HEAVY_CONTEXT_SIZE", c.HeavyContextSize)
+	c.LiteLLMContextSize = getInt("LITELLM_CONTEXT_SIZE", c.LiteLLMContextSize)
+	c.OllamaContextSize = getInt("OLLAMA_CONTEXT_SIZE", c.OllamaContextSize)
+	c.UIWorkerMetricsURL = getEnv("UI_WORKER_METRICS_URL", c.UIWorkerMetricsURL)
 	c.ProviderMetricsEnabled = getBool("PROVIDER_METRICS_ENABLED", c.ProviderMetricsEnabled)
 	c.ProviderMetricsInterval = getDuration("PROVIDER_METRICS_INTERVAL", c.ProviderMetricsInterval)
 	c.ProviderMetricsTimeout = getDuration("PROVIDER_METRICS_TIMEOUT", c.ProviderMetricsTimeout)
