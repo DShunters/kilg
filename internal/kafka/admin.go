@@ -68,9 +68,12 @@ func ClusterInfo(
 	// Brokers() в этой версии sarama не возвращает ошибку
 	// (метаданные уже получены при NewClient).
 	for _, b := range client.Brokers() {
-		// Connected() — живой ping брокера; ошибка = не
-		// подключён (не критично для зонда).
-		connected, _ := b.Connected()
+		// Активный зонд: Connected() у свежего клиента
+		// ненадёжен (проверяет только уже открытое соединение и
+		// не dial-ит). Open() — честный dial+handshake с
+		// брокером; Close() сразу — лишних соединений не копим.
+		connected := b.Open() == nil
+		_ = b.Close()
 
 		snap.Brokers = append(snap.Brokers, BrokerStatus{
 			ID:        b.ID(),
