@@ -30,6 +30,8 @@ export function renderCurrent() {
         return;
     const raw = window.location.hash.replace(/^#/, "");
     const [path, query] = raw.split("?");
+    // AUD-37: страницы подчищают ресурсы при уходе с маршрута (SSE и т.п.).
+    window.dispatchEvent(new CustomEvent("kilg:route-change", { detail: { path: path || "/dashboard" } }));
     const params = new URLSearchParams(query ?? "");
     const route = routes.get(path || "/dashboard");
     container.innerHTML = "";

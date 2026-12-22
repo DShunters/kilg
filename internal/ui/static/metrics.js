@@ -92,7 +92,7 @@ function indexHistograms(data) {
         ["_sum", "sum"],
     ];
     for (const [name, fam] of Array.from(data.families.entries())) {
-        for (const [suffix] of suffixes) {
+        for (const [suffix, field] of suffixes) {
             if (!name.endsWith(suffix))
                 continue;
             const base = name.slice(0, -suffix.length);
@@ -101,7 +101,7 @@ function indexHistograms(data) {
                 baseFam = { type: "histogram", samples: [] };
                 data.families.set(base, baseFam);
             }
-            if (suffix === "buckets") {
+            if (field === "buckets") {
                 baseFam.buckets ??= new Map();
                 for (const s of fam.samples) {
                     const le = s.labels["le"] ?? "+Inf";
@@ -109,7 +109,7 @@ function indexHistograms(data) {
                     baseFam.buckets.set(le, prev + s.value);
                 }
             }
-            else if (suffix === "count") {
+            else if (field === "count") {
                 baseFam.count = fam.samples.reduce((a, s) => a + s.value, 0);
             }
             else {

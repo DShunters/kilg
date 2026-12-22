@@ -138,7 +138,7 @@ function indexHistograms(data: PrometheusData): void {
   ];
 
   for (const [name, fam] of Array.from(data.families.entries())) {
-    for (const [suffix] of suffixes) {
+    for (const [suffix, field] of suffixes) {
       if (!name.endsWith(suffix)) continue;
 
       const base = name.slice(0, -suffix.length);
@@ -149,14 +149,14 @@ function indexHistograms(data: PrometheusData): void {
         data.families.set(base, baseFam);
       }
 
-      if (suffix === "buckets") {
+      if (field === "buckets") {
         baseFam.buckets ??= new Map();
         for (const s of fam.samples) {
           const le = s.labels["le"] ?? "+Inf";
           const prev = baseFam.buckets.get(le) ?? 0;
           baseFam.buckets.set(le, prev + s.value);
         }
-      } else if (suffix === "count") {
+      } else if (field === "count") {
         baseFam.count = fam.samples.reduce((a, s) => a + s.value, 0);
       } else {
         baseFam.sum = fam.samples.reduce((a, s) => a + s.value, 0);

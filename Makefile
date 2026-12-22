@@ -81,6 +81,10 @@ vet: ## Check code vet
 	@echo "Formatting code..."
 	go vet ./...
 
+.PHONY: test-frontend
+test-frontend: ## Run admin UI frontend tests (vitest, AUD-37)
+	cd frontend && pnpm run test
+
 .PHONY: frontend
 frontend: ## Build admin UI frontend (frontend/ -> internal/ui/static, AUD-37)
 	@command -v node >/dev/null 2>&1 || { \

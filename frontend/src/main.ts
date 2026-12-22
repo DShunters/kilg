@@ -19,7 +19,9 @@ import { renderSettings, applyDensity } from "./pages/settings.js";
 import { renderProviders } from "./pages/providers.js";
 import { renderJobs } from "./pages/jobs.js";
 import { renderMetricsPage } from "./pages/metrics.js";
-import { stubRenderer } from "./pages/stubs.js";
+import { renderTraffic } from "./pages/traffic.js";
+import { renderKafka } from "./pages/kafka.js";
+import { renderEvents } from "./pages/events.js";
 
 /** Пункты навигации (AUD-37 §6). */
 const NAV: Array<{ path: string; label: string; icon: string }> = [
@@ -161,12 +163,12 @@ function renderShell(app: HTMLElement, session: SessionResponse): void {
   const routes: Route[] = [
     { name: "dashboard", path: "/dashboard", title: "Dashboard", render: renderDashboard },
     { name: "settings", path: "/settings", title: "Settings", render: renderSettings },
-    { name: "traffic", path: "/traffic", title: "Traffic Flow", render: stubRenderer("traffic", 4) },
+    { name: "traffic", path: "/traffic", title: "Traffic Flow", render: renderTraffic },
     { name: "providers", path: "/providers", title: "Providers", render: renderProviders },
     { name: "jobs", path: "/jobs", title: "Jobs", render: renderJobs },
     { name: "metrics", path: "/metrics", title: "Metrics", render: renderMetricsPage },
-    { name: "kafka", path: "/kafka", title: "Kafka", render: stubRenderer("kafka", 5) },
-    { name: "events", path: "/events", title: "Events", render: stubRenderer("events", 5) },
+    { name: "kafka", path: "/kafka", title: "Kafka", render: renderKafka },
+    { name: "events", path: "/events", title: "Events", render: renderEvents },
   ];
 
   for (const r of routes) registerRoute(r);
