@@ -8,7 +8,7 @@ import (
 )
 
 func TestManagerApplyLifecycle(t *testing.T) {
-	m := NewManager(NewMemoryStore())
+	m := NewManager(NewMemoryStore(0))
 	m.Ensure("REQ", "heavy", "model")
 
 	// queued
@@ -48,7 +48,7 @@ func TestManagerApplyLifecycle(t *testing.T) {
 }
 
 func TestManagerMonotonicSequence(t *testing.T) {
-	m := NewManager(NewMemoryStore())
+	m := NewManager(NewMemoryStore(0))
 	m.Ensure("REQ", "heavy", "model")
 	m.Apply(mustEvent("REQ", 5, protocol.TypeContent))
 	m.Apply(mustEvent("REQ", 3, protocol.TypeContent)) // out of order, lower
@@ -63,7 +63,7 @@ func TestManagerMonotonicSequence(t *testing.T) {
 // финальный статус job'а.
 func TestManagerTerminalStatusProtection(t *testing.T) {
 	t.Run("cancelled not overwritten by completed", func(t *testing.T) {
-		m := NewManager(NewMemoryStore())
+		m := NewManager(NewMemoryStore(0))
 		m.Ensure("REQ", "heavy", "model")
 		m.Apply(mustEvent("REQ", 1, protocol.TypeStarted))
 		m.Apply(mustEvent("REQ", 2, protocol.TypeCancelled))
@@ -89,7 +89,7 @@ func TestManagerTerminalStatusProtection(t *testing.T) {
 	})
 
 	t.Run("completed not overwritten by started", func(t *testing.T) {
-		m := NewManager(NewMemoryStore())
+		m := NewManager(NewMemoryStore(0))
 		m.Ensure("REQ", "heavy", "model")
 		m.Apply(mustEvent("REQ", 1, protocol.TypeStarted))
 		m.Apply(mustEvent("REQ", 2, protocol.TypeCompleted))
@@ -102,7 +102,7 @@ func TestManagerTerminalStatusProtection(t *testing.T) {
 	})
 
 	t.Run("completed not overwritten by failed", func(t *testing.T) {
-		m := NewManager(NewMemoryStore())
+		m := NewManager(NewMemoryStore(0))
 		m.Ensure("REQ", "heavy", "model")
 		m.Apply(mustEvent("REQ", 1, protocol.TypeStarted))
 		m.Apply(mustEvent("REQ", 2, protocol.TypeCompleted))
@@ -115,7 +115,7 @@ func TestManagerTerminalStatusProtection(t *testing.T) {
 	})
 
 	t.Run("failed CAN be overwritten by completed (retry)", func(t *testing.T) {
-		m := NewManager(NewMemoryStore())
+		m := NewManager(NewMemoryStore(0))
 		m.Ensure("REQ", "heavy", "model")
 		m.Apply(mustEvent("REQ", 1, protocol.TypeStarted))
 		m.Apply(mustEvent("REQ", 2, protocol.TypeFailed))
@@ -136,7 +136,7 @@ func TestManagerTerminalStatusProtection(t *testing.T) {
 	})
 
 	t.Run("queued/started after completed ignored", func(t *testing.T) {
-		m := NewManager(NewMemoryStore())
+		m := NewManager(NewMemoryStore(0))
 		m.Ensure("REQ", "heavy", "model")
 		m.Apply(mustEvent("REQ", 1, protocol.TypeStarted))
 		m.Apply(mustEvent("REQ", 2, protocol.TypeCompleted))
