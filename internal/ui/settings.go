@@ -18,10 +18,12 @@ package ui
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/kafka-llm-gateway/gateway/internal/config"
 )
@@ -220,6 +222,39 @@ func (s *Server) handleSettingsPut(
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// applyHot — горячее применение настройки к работающему процессу.
+// Поля UI применяются внутри пакета (hot-protected состояние
+// Server); остальные делегируются cfg.ApplyHot (например,
+// LOG_LEVEL → slog.LevelVar в main).
+func (s *Server) applyHot(key string, value string) error {
+	switch key {
+	case "UI_ADMIN_USER":
+		s.hotMu.Lock()
+		s.hotUser = value
+		s.hotMu.Unlock()
+		return nil
+	case "UI_ADMIN_PASSWORD":
+		s.hotMu.Lock()
+		s.hotPassword = value
+		s.hotMu.Unlock()
+		return nil
+	case "UI_SESSION_TTL":
+		d, err := time.ParseDuration(value)
+		if err != nil {
+			return fmt.Errorf("UI_SESSION_TTL: %w", err)
+		}
+		s.hotMu.Lock()
+		s.hotTTL = d
+		s.hotMu.Unlock()
+		return nil
+	default:
+		if s.cfg.ApplyHot == nil {
+			return fmt.Errorf("hot apply не поддерживается для %s", key)
+		}
+		return s.cfg.ApplyHot(key, value)
+	}
+}
+
 // validateSettingsChanges — валидация значений по реестру;
 // возвращает изменения, пропущенные ключи (пустые секреты) и
 // ошибки по ключам.
@@ -283,8 +318,8 @@ func (s *Server) recordSavedChanges(
 
 		hotOK := false
 
-		if meta.Hot && s.cfg.ApplyHot != nil {
-			if err := s.cfg.ApplyHot(key, newValue); err != nil {
+		if meta.Hot {
+			if err := s.applyHot(key, newValue); err != nil {
 				if s.cfg.Log != nil {
 					s.cfg.Log.Warn(
 						"ui: hot apply failed", "key", key, "err", err,

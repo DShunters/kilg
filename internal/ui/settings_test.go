@@ -240,23 +240,99 @@ func TestSettingsPutUnknownKey(t *testing.T) {
 }
 
 // TestSettingsPutRestartReport — не-hot изменения помечаются
-// restart_required.
+// restart_required; hot-поля (LOG_LEVEL, UI_ADMIN_USER) —
+// hot_applied.
 func TestSettingsPutRestartReport(t *testing.T) {
 	st := newSettingsTestServer(t, "UI_ADMIN_USER=admin\nLOG_LEVEL=info\n")
 
 	rec := st.doJSON(t, http.MethodPut,
-		`{"values":{"UI_ADMIN_USER":"bob","LOG_LEVEL":"warn"}}`)
+		`{"values":{"HTTP_ADDR":":19090","UI_ADMIN_USER":"bob","LOG_LEVEL":"warn"}}`)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
 
 	body := rec.Body.String()
-	if !strings.Contains(body, `"restart_required":["UI_ADMIN_USER"]`) {
+	if !strings.Contains(body, `"restart_required":["HTTP_ADDR"]`) {
 		t.Errorf("restart_required missing: %s", body)
 	}
-	if !strings.Contains(body, `"hot_applied":["LOG_LEVEL"]`) {
+	if !strings.Contains(body, `"hot_applied":["LOG_LEVEL","UI_ADMIN_USER"]`) {
 		t.Errorf("hot_applied missing: %s", body)
+	}
+}
+
+// TestSettingsHotPassword — регрессия инцидента: смена пароля
+// UI через Settings должна работать СРАЗУ (без рестарта):
+// логин с новым паролем — 200, со старым — 401.
+func TestSettingsHotPassword(t *testing.T) {
+	st := newSettingsTestServer(t, "UI_ADMIN_USER=admin\nUI_ADMIN_PASSWORD=secret-pass\n")
+	h := st.server.Mount(nextHandler())
+
+	// Сохраняем новый пароль (secret-поле: непустое → изменение).
+	rec := st.doJSON(t, http.MethodPut,
+		`{"values":{"UI_ADMIN_PASSWORD":"admin777"}}`)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put status = %d", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"hot_applied":["UI_ADMIN_PASSWORD"]`) {
+		t.Errorf("hot_applied missing: %s", rec.Body.String())
+	}
+
+	// Новый пароль — пускает.
+	loginReq := func(user, pass string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(
+			http.MethodPost, "/ui/api/login",
+			strings.NewReader(`{"username":"`+user+`","password":"`+pass+`"}`),
+		)
+		req.Header.Set("Content-Type", "application/json")
+		r := httptest.NewRecorder()
+		h.ServeHTTP(r, req)
+		return r
+	}
+
+	if r := loginReq(testAdmin, "admin777"); r.Code != http.StatusOK {
+		t.Errorf("new password: status = %d, want 200", r.Code)
+	}
+
+	// Старый пароль — больше не работает.
+	if r := loginReq(testAdmin, "secret-pass"); r.Code != http.StatusUnauthorized {
+		t.Errorf("old password: status = %d, want 401", r.Code)
+	}
+
+	// Сессия с новым паролем валидна.
+	r := loginReq(testAdmin, "admin777")
+	req := httptest.NewRequest(http.MethodGet, "/ui/api/session", nil)
+	for _, c := range r.Result().Cookies() {
+		req.AddCookie(c)
+	}
+	srec := httptest.NewRecorder()
+	h.ServeHTTP(srec, req)
+	if srec.Code != http.StatusOK {
+		t.Errorf("session: status = %d, want 200", srec.Code)
+	}
+}
+
+// TestSettingsHotUser — смена логина применяется сразу.
+func TestSettingsHotUser(t *testing.T) {
+	st := newSettingsTestServer(t, "UI_ADMIN_USER=admin\nUI_ADMIN_PASSWORD=secret-pass\n")
+	h := st.server.Mount(nextHandler())
+
+	rec := st.doJSON(t, http.MethodPut, `{"values":{"UI_ADMIN_USER":"boss"}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put status = %d", rec.Code)
+	}
+
+	req := httptest.NewRequest(
+		http.MethodPost, "/ui/api/login",
+		strings.NewReader(`{"username":"boss","password":"secret-pass"}`),
+	)
+	req.Header.Set("Content-Type", "application/json")
+	r := httptest.NewRecorder()
+	h.ServeHTTP(r, req)
+
+	if r.Code != http.StatusOK {
+		t.Errorf("new user login: status = %d, want 200", r.Code)
 	}
 }
 

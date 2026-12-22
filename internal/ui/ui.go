@@ -141,6 +141,14 @@ type Server struct {
 	workerClient *http.Client
 	loginLimiter *loginLimiter
 
+	// hotMu защищает hot-применяемые настройки UI (AUD-37
+	// Settings): учётные данные и TTL меняются без рестарта —
+	// credentialsOK/issueToken читают их на каждый запрос.
+	hotMu       sync.RWMutex
+	hotUser     string
+	hotPassword string
+	hotTTL      time.Duration
+
 	// kafkaMu/kafkaAt/kafkaSnap — кэш зонда кластера (TTL).
 	kafkaMu   sync.Mutex
 	kafkaAt   time.Time
@@ -171,15 +179,20 @@ func New(cfg Config) (*Server, error) {
 		}
 	}
 
-	return &Server{
+	srv := &Server{
 		cfg:          cfg,
 		secret:       secret,
 		static:       staticFS(),
 		loginLimiter: newLoginLimiter(),
+		hotUser:      cfg.User,
+		hotPassword:  cfg.Password,
+		hotTTL:       cfg.TTL,
 		workerClient: &http.Client{
 			Timeout: 5 * time.Second,
 		},
-	}, nil
+	}
+
+	return srv, nil
 }
 
 // Mount оборачивает handler gateway: /ui/api/* обслуживает UI
@@ -342,10 +355,15 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 // Сравнение через SHA-256-дайджесты + constant-time hmac.Equal —
 // время сравнения не зависит от длины и содержимого.
 func (s *Server) credentialsOK(user, pass string) bool {
+	s.hotMu.RLock()
+	cfgUser := s.hotUser
+	cfgPass := s.hotPassword
+	s.hotMu.RUnlock()
+
 	sumUser := sha256.Sum256([]byte(user))
-	sumCfgUser := sha256.Sum256([]byte(s.cfg.User))
+	sumCfgUser := sha256.Sum256([]byte(cfgUser))
 	sumPass := sha256.Sum256([]byte(pass))
-	sumCfgPass := sha256.Sum256([]byte(s.cfg.Password))
+	sumCfgPass := sha256.Sum256([]byte(cfgPass))
 
 	return hmac.Equal(sumUser[:], sumCfgUser[:]) &&
 		hmac.Equal(sumPass[:], sumCfgPass[:])
@@ -353,7 +371,11 @@ func (s *Server) credentialsOK(user, pass string) bool {
 
 // issueToken создаёт подписанный session-token.
 func (s *Server) issueToken(user string) (string, time.Time, error) {
-	expires := time.Now().Add(s.cfg.TTL)
+	s.hotMu.RLock()
+	ttl := s.hotTTL
+	s.hotMu.RUnlock()
+
+	expires := time.Now().Add(ttl)
 
 	payload := user + "|" + strconv.FormatInt(expires.Unix(), 10)
 
