@@ -115,3 +115,50 @@ export interface KafkaInfoResponse {
     error?: string;
   };
 }
+
+/** GET/PUT /ui/api/settings — поле настройки (AUD-37). */
+export interface SettingsField {
+  key: string;
+  label: string;
+  group: string;
+  type:
+    | "string"
+    | "password"
+    | "int"
+    | "bool"
+    | "duration"
+    | "enum"
+    | "list"
+    | "url"
+    | "targets";
+  default: string;
+  enum?: string[];
+  secret: boolean;
+  editable: boolean;
+  restart: boolean;
+  hot: boolean;
+  help?: string;
+  /** Не-секрет: текущее значение. Секрет: всегда "". */
+  value: string;
+  /** Секрет: задано ли значение. */
+  set?: boolean;
+  /** Секрет: маскировка «•••last3». */
+  masked?: string;
+}
+
+/** GET /ui/api/settings. */
+export interface SettingsResponse {
+  env_file: string;
+  env_file_exists: boolean;
+  fields: SettingsField[];
+}
+
+/** PUT /ui/api/settings — ответ. */
+export interface SettingsSaveResponse {
+  saved: string[];
+  hot_applied: string[];
+  restart_required: string[];
+  skipped: string[];
+  errors?: Record<string, string>;
+  env_file: string;
+}

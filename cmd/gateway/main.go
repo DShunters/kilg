@@ -23,6 +23,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -50,7 +51,9 @@ import (
 
 func main() {
 	cfg := config.Load()
-	log := observability.NewLogger(cfg.LogLevel)
+	// levelVar — управляемый уровень логирования: UI-настройки
+	// (LOG_LEVEL) применяются hot без рестарта (AUD-37).
+	log, logLevelVar := observability.NewLoggerVar(cfg.LogLevel)
 
 	reg := prometheus.NewRegistry()
 	metrics := observability.NewMetrics(reg)
@@ -58,7 +61,7 @@ func main() {
 	// AUD-37: административный UI (встроенный SPA + session-
 	// авторизация). Инициализация до defer'ов — паттерн os.Exit
 	// как у producer.
-	uiSrv := initUIServer(cfg, log)
+	uiSrv := initUIServer(cfg, log, logLevelVar)
 
 	producer, err := kafka.NewProducerWithOptions(
 		cfg.KafkaBrokers,
@@ -218,12 +221,23 @@ func kafkaTLS(cfg config.Config) kafka.TLSConfig {
 func initUIServer(
 	cfg config.Config,
 	log *slog.Logger,
+	logLevelVar *slog.LevelVar,
 ) *ui.Server {
 	if !cfg.UIEnabled {
 		return nil
 	}
 
 	uiSrv, uiErr := ui.New(ui.Config{
+		EnvFile: cfg.EnvFile,
+		// ApplyHot — hot-применение настроек к процессу
+		// (AUD-37 Settings). Пока hot-поле одно: LOG_LEVEL.
+		ApplyHot: func(key, value string) error {
+			if key != "LOG_LEVEL" {
+				return fmt.Errorf("hot apply не поддерживается для %s", key)
+			}
+			logLevelVar.Set(observability.ParseLevel(value))
+			return nil
+		},
 		Enabled:          cfg.UIEnabled,
 		User:             cfg.UIAdminUser,
 		Password:         cfg.UIAdminPassword,

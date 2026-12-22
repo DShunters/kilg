@@ -75,6 +75,11 @@ type Config struct {
 	// gateway (защита от роста памяти; 0 = без лимита).
 	JobsMaxStored int
 
+	// EnvFile — путь .env файла для UI-настроек (AUD-37).
+	// UI читает/редактирует этот файл; сам gateway по-прежнему
+	// получает конфигурацию из переменных окружения.
+	EnvFile string
+
 	// Kafka TLS (AUD-25).
 	KafkaTLS           bool   // включить TLS к брокерам
 	KafkaTLSInsecure   bool   // не проверять сертификат (self-signed)
@@ -121,6 +126,7 @@ type Config struct {
 func Default() Config {
 	return Config{
 		HTTPAddr:            ":18080",
+		EnvFile:             ".env",
 		WorkerHTTPAddr:      ":18081",
 		DefaultModel:        "heavy",
 		KafkaBrokers:        []string{"kafka.llm.net:9092"},
@@ -277,6 +283,7 @@ func Load() Config {
 	c.ContextWindow = getInt("CONTEXT_WINDOW", c.ContextWindow)
 	c.BufferSize = getInt("SSE_BUFFER_SIZE", c.BufferSize)
 	c.LogLevel = getEnv("LOG_LEVEL", c.LogLevel)
+	c.EnvFile = getEnv("ENV_FILE", c.EnvFile)
 	c.MaxRequestBytes = getBytes("MAX_REQUEST_BYTES", c.MaxRequestBytes)
 	c.IdempotencyTTL = getDuration("IDEMPOTENCY_TTL", c.IdempotencyTTL)
 	c.VisionDirectMaxBytes = getInt("VISION_DIRECT_MAX_BYTES", c.VisionDirectMaxBytes)

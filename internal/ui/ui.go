@@ -117,6 +117,11 @@ type Config struct {
 	Secret []byte
 	// TTL — срок жизни сессии (UI_SESSION_TTL).
 	TTL time.Duration
+	// EnvFile — путь .env файла для страницы Settings (AUD-37).
+	EnvFile string
+	// ApplyHot — hot-применение настроек к работающему процессу
+	// (LOG_LEVEL и т.п.); nil — hot-apply выключен.
+	ApplyHot func(key, value string) error
 	// Kafka — настройки Kafka для UI-страницы (отображение +
 	// зонд кластера).
 	Kafka KafkaSettings
@@ -221,6 +226,8 @@ func (s *Server) handleAPI(
 	case apiPrefix + "kafka":
 		s.requireMethod(w, r, http.MethodGet)
 		s.handleKafka(w, r)
+	case apiPrefix + "settings":
+		s.handleSettings(w, r)
 	default:
 		writeJSONError(w, http.StatusNotFound, "not found")
 	}

@@ -6,10 +6,13 @@
 /** Ошибка API с HTTP-кодом и сообщением бэкенда. */
 export class ApiError extends Error {
     status;
-    constructor(status, message) {
+    /** Распарсенное тело ошибки (для 422 и др. структурированных ответов). */
+    body;
+    constructor(status, message, body) {
         super(message);
         this.name = "ApiError";
         this.status = status;
+        this.body = body;
     }
 }
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -67,7 +70,7 @@ export async function request(path, opts = {}) {
         }
     }
     if (!resp.ok) {
-        throw new ApiError(resp.status, errorMessage(parsed, `HTTP ${resp.status}`));
+        throw new ApiError(resp.status, errorMessage(parsed, `HTTP ${resp.status}`), parsed ?? undefined);
     }
     return parsed;
 }
@@ -80,6 +83,9 @@ export function post(path, body, signal) {
     return request(path, { method: "POST", body, signal });
 }
 /** DELETE. */
+export function put(path, body, signal) {
+    return request(path, { method: "PUT", body, signal });
+}
 export function del(path, signal) {
     return request(path, { method: "DELETE", signal });
 }

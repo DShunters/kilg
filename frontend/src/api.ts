@@ -9,11 +9,14 @@ import type { ApiErrorBody } from "./types.js";
 /** Ошибка API с HTTP-кодом и сообщением бэкенда. */
 export class ApiError extends Error {
   readonly status: number;
+  /** Распарсенное тело ошибки (для 422 и др. структурированных ответов). */
+  readonly body?: unknown;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, body?: unknown) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.body = body;
   }
 }
 
@@ -104,6 +107,7 @@ export async function request<T>(
     throw new ApiError(
       resp.status,
       errorMessage(parsed, `HTTP ${resp.status}`),
+      parsed ?? undefined,
     );
   }
 
@@ -125,6 +129,14 @@ export function post<T>(
 }
 
 /** DELETE. */
+export function put<T>(
+  path: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  return request<T>(path, { method: "PUT", body, signal });
+}
+
 export function del<T>(path: string, signal?: AbortSignal): Promise<T> {
   return request<T>(path, { method: "DELETE", signal });
 }
