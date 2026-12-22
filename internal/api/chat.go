@@ -29,7 +29,7 @@ import (
 //
 // @Summary Create chat completion
 // @Description Creates a chat completion. Supports streaming, async mode, and idempotency.
-// @Tags chat
+// @Tags chat, standard
 // @Accept json
 // @Produce json
 // @Produce text/event-stream
@@ -42,7 +42,7 @@ import (
 // @Failure 401 {object} map[string]any "Unauthorized"
 // @Failure 503 {object} map[string]any "Service unavailable"
 // @Security BearerAuth
-// @Router /chat/completions [post]
+// @Router /v1/chat/completions [post]
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	var req protocol.ChatRequest
 
@@ -277,13 +277,13 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 //
 // @Summary Get completion by ID
 // @Description Retrieves a chat completion job by ID (alias for GET /v1/jobs/{id})
-// @Tags chat
+// @Tags chat, killg
 // @Produce json
 // @Param id path string true "Completion ID"
 // @Success 200 {object} protocol.JobInfo
 // @Failure 404 {object} map[string]any
 // @Security BearerAuth
-// @Router /chat/completions/{id} [get]
+// @Router /v1/chat/completions/{id} [get]
 func (s *Server) handleGetCompletion(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -295,13 +295,13 @@ func (s *Server) handleGetCompletion(
 //
 // @Summary Cancel completion
 // @Description Cancels a running or queued chat completion
-// @Tags chat
+// @Tags chat, killg
 // @Produce json
 // @Param id path string true "Completion ID"
 // @Success 200 {object} map[string]string
 // @Failure 404 {object} map[string]any
 // @Security BearerAuth
-// @Router /chat/completions/{id} [delete]
+// @Router /v1/chat/completions/{id} [delete]
 func (s *Server) handleCancelCompletion(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -314,14 +314,14 @@ func (s *Server) handleCancelCompletion(
 //
 // @Summary Get completion messages
 // @Description Streams all events/messages for a completion (alias for GET /v1/jobs/{id}/events)
-// @Tags chat
+// @Tags chat, killg
 // @Produce text/event-stream
 // @Param id path string true "Completion ID"
 // @Param Last-Event-ID header string false "Resume from this event ID"
 // @Success 200 {string} string "SSE stream"
 // @Failure 404 {object} map[string]any
 // @Security BearerAuth
-// @Router /chat/completions/{id}/messages [get]
+// @Router /v1/chat/completions/{id}/messages [get]
 func (s *Server) handleGetCompletionMessages(
 	w http.ResponseWriter,
 	r *http.Request,

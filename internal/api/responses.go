@@ -34,7 +34,7 @@ import (
 // @Description OpenAI Responses API adapter. Separate protocol:
 // response object + semantic SSE events. Internally converted
 // to chat format (AUD-38 Phase 7).
-// @Tags responses
+// @Tags responses, standard
 // @Accept json
 // @Produce json
 // @Param request body protocol.ResponsesRequest true "Responses request"
@@ -42,7 +42,7 @@ import (
 // @Failure 400 {object} protocol.APIErrorResponse
 // @Failure 502 {object} protocol.APIErrorResponse
 // @Security BearerAuth
-// @Router /responses [post]
+// @Router /v1/responses [post]
 func (s *Server) handleResponses(
 	w http.ResponseWriter,
 	r *http.Request,

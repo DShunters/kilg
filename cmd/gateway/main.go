@@ -12,7 +12,6 @@
 // @license.url http://www.apache.org/licenses/LICENSE-2.0.html
 //
 // @host REDACTED:8080
-// @BasePath /v1
 //
 // @securityDefinitions.apikey BearerAuth
 // @in header
@@ -323,7 +322,7 @@ func selectHandler(
 // @Description (llamacpp:*, nvidia_gpu_* с меткой provider — AUD-34).
 // @Description Endpoint: корневой путь /metrics (BasePath /v1 не применяется).
 // @Description При заданных API_KEYS требуется Bearer-токен клиента (AUD-35); /health и /ready открыты.
-// @Tags system
+// @Tags system, killg
 // @Produce plain
 // @Success 200 {string} string "Prometheus exposition format"
 // @Security BearerAuth

@@ -54,11 +54,11 @@ const (
 //
 // @Summary List models
 // @Description Lists all available models across providers
-// @Tags models
+// @Tags models, standard
 // @Produce json
 // @Success 200 {object} protocol.ModelsList
 // @Security BearerAuth
-// @Router /models [get]
+// @Router /v1/models [get]
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().Unix()
 	data := make([]protocol.ModelInfo, 0)
@@ -102,13 +102,13 @@ func (s *Server) modelProviderInfo(id string) (string, int64) {
 //
 // @Summary Get model by ID
 // @Description Retrieves information about a specific model
-// @Tags models
+// @Tags models, standard
 // @Produce json
 // @Param id path string true "Model ID"
 // @Success 200 {object} protocol.ModelInfo
 // @Failure 404 {object} map[string]any
 // @Security BearerAuth
-// @Router /models/{id} [get]
+// @Router /v1/models/{id} [get]
 func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	for _, mid := range s.router.Models() {
@@ -133,7 +133,7 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 //
 // @Summary Health check
 // @Description Returns service health status
-// @Tags system
+// @Tags system, killg
 // @Produce json
 // @Success 200 {object} map[string]string
 // @Router /health [get]
@@ -145,7 +145,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 //
 // @Summary Readiness check
 // @Description Returns service readiness status
-// @Tags system
+// @Tags system, killg
 // @Produce json
 // @Success 200 {object} map[string]string
 // @Router /ready [get]

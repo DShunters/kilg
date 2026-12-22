@@ -14,7 +14,7 @@ import (
 // OpenAI-compatible contract. The provider is resolved through
 // the providers.Embedder interface (no provider-specific types
 // in the public contract, AUD-38 Phase 5).
-// @Tags embeddings
+// @Tags embeddings, standard
 // @Accept json
 // @Produce json
 // @Param request body protocol.EmbeddingsRequest true "Embeddings request"
@@ -22,7 +22,7 @@ import (
 // @Failure 400 {object} protocol.APIErrorResponse
 // @Failure 502 {object} protocol.APIErrorResponse
 // @Security BearerAuth
-// @Router /embeddings [post]
+// @Router /v1/embeddings [post]
 func (s *Server) handleEmbeddings(
 	w http.ResponseWriter,
 	r *http.Request,

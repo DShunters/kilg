@@ -44,11 +44,11 @@ func jobInfo(j *jobs.Job) protocol.JobInfo {
 //
 // @Summary List jobs
 // @Description Lists all chat completion jobs
-// @Tags jobs
+// @Tags jobs, killg
 // @Produce json
 // @Success 200 {object} map[string]any
 // @Security BearerAuth
-// @Router /jobs [get]
+// @Router /v1/jobs [get]
 func (s *Server) handleJobsList(w http.ResponseWriter, r *http.Request) {
 	list := s.jobs.Store().List()
 	out := make([]protocol.JobInfo, 0, len(list))
@@ -62,13 +62,13 @@ func (s *Server) handleJobsList(w http.ResponseWriter, r *http.Request) {
 //
 // @Summary Get job by ID
 // @Description Retrieves job status and metadata
-// @Tags jobs
+// @Tags jobs, killg
 // @Produce json
 // @Param id path string true "Job ID"
 // @Success 200 {object} protocol.JobInfo
 // @Failure 404 {object} map[string]any
 // @Security BearerAuth
-// @Router /jobs/{id} [get]
+// @Router /v1/jobs/{id} [get]
 func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	j, ok := s.jobs.Store().Get(id)
@@ -87,14 +87,14 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 //
 // @Summary Stream job events
 // @Description Streams all events for a job (supports resume via Last-Event-ID)
-// @Tags jobs
+// @Tags jobs, killg
 // @Produce text/event-stream
 // @Param id path string true "Job ID"
 // @Param Last-Event-ID header string false "Resume from this event ID"
 // @Success 200 {string} string "SSE stream"
 // @Failure 404 {object} map[string]any
 // @Security BearerAuth
-// @Router /jobs/{id}/events [get]
+// @Router /v1/jobs/{id}/events [get]
 func (s *Server) handleJobEvents(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	flusher, ok := w.(http.Flusher)
@@ -122,14 +122,14 @@ func (s *Server) handleJobEvents(w http.ResponseWriter, r *http.Request) {
 //
 // @Summary Cancel job
 // @Description Cancels a queued or running job
-// @Tags jobs
+// @Tags jobs, killg
 // @Produce json
 // @Param id path string true "Job ID"
 // @Success 200 {object} map[string]string
 // @Failure 404 {object} map[string]any
 // @Failure 409 {object} map[string]any
 // @Security BearerAuth
-// @Router /jobs/{id} [delete]
+// @Router /v1/jobs/{id} [delete]
 func (s *Server) handleCancelJob(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	j, ok := s.jobs.Store().Get(id)
