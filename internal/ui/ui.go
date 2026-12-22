@@ -134,6 +134,7 @@ type Server struct {
 	secret       []byte
 	static       fs.FS
 	workerClient *http.Client
+	loginLimiter *loginLimiter
 
 	// kafkaMu/kafkaAt/kafkaSnap — кэш зонда кластера (TTL).
 	kafkaMu   sync.Mutex
@@ -166,9 +167,10 @@ func New(cfg Config) (*Server, error) {
 	}
 
 	return &Server{
-		cfg:    cfg,
-		secret: secret,
-		static: staticFS(),
+		cfg:          cfg,
+		secret:       secret,
+		static:       staticFS(),
+		loginLimiter: newLoginLimiter(),
 		workerClient: &http.Client{
 			Timeout: 5 * time.Second,
 		},
@@ -259,6 +261,14 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if req.Username == "" || req.Password == "" {
 		writeJSONError(w, http.StatusBadRequest,
 			"username and password are required")
+		return
+	}
+
+	// OWASP A07: brute-force защита — 10 попыток/минуту на IP.
+	if !s.loginLimiter.allow(r.RemoteAddr) {
+		w.Header().Set("Retry-After", "60")
+		writeJSONError(w, http.StatusTooManyRequests,
+			"too many login attempts, try later")
 		return
 	}
 

@@ -305,6 +305,55 @@ PROVIDER_METRICS_TARGETS="heavy|https://deep.llm.net:9400/metrics;heavy|https://
 | жив ли скрапер | `provider_metrics_up{provider=...}` |
 
 
+## Административный UI (AUD-37)
+
+Встроенный SPA («River Vision») на `/` gateway-порта — один
+бинарник, без CORS и без отдельного веб-сервера. Страницы:
+Dashboard, Traffic Flow, Providers, Jobs, Metrics (Grafana-style
+поиск метрик и графики), Kafka (настройки, статус брокеров, HA),
+Events (SSE-поток задач), Settings.
+
+### Сборка фронтенда — нужен pnpm
+
+Фронтенд — vanilla-TypeScript без сборщика; `tsc` + `vitest`
+ставятся через **pnpm**:
+
+```bash
+brew install pnpm -y        # установка pnpm (macOS)
+make frontend               # pnpm install + tsc -> internal/ui/static
+make test-frontend          # vitest (41 тест)
+```
+
+Важно:
+
+- собранный SPA **уже закоммичен** в `internal/ui/static/` —
+  `make build-mac`/`make build-linux` работают даже без Node;
+  `make frontend` нужен только после изменений в `frontend/src`;
+- если pnpm нет, `make frontend` автоматически использует
+  `npx tsc` (нужен только Node.js 20+);
+- pnpm 10+ по умолчанию игнорирует build-скрипты зависимостей —
+  для esbuild (зависимость vitest) это разрешено в
+  `frontend/package.json` (`pnpm.onlyBuiltDependencies`).
+
+### Авторизация UI
+
+Логин/пароль по умолчанию `admin:admin` ( HttpOnly
+session-cookie, HMAC-SHA256). Переменные окружения:
+
+```bash
+UI_ENABLED=true             # выключить UI целиком
+UI_ADMIN_USER=admin
+UI_ADMIN_PASSWORD=admin     # обязательно смените для продакшена
+UI_SESSION_SECRET=          # пустой — случайный ключ (сессии
+                             # инвалидируются рестартом)
+UI_SESSION_TTL=12h
+```
+
+UI-сессия также авторизует `GET /metrics` и worker-метрики
+(`UI_WORKER_METRICS_URL`); Prometheus продолжает работать по
+`API_KEYS` как прежде.
+
+
 ## Gateway
 
 Это основной компонент системы - входная точка.
