@@ -2,6 +2,9 @@
 package api
 
 import (
+	"errors"
+	"strconv"
+
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -13,6 +16,7 @@ import (
 	"github.com/kafka-llm-gateway/gateway/internal/jobs"
 	"github.com/kafka-llm-gateway/gateway/internal/kafka"
 	"github.com/kafka-llm-gateway/gateway/internal/observability"
+	"github.com/kafka-llm-gateway/gateway/internal/protocol"
 	"github.com/kafka-llm-gateway/gateway/internal/providers"
 	"github.com/kafka-llm-gateway/gateway/internal/router"
 	"github.com/kafka-llm-gateway/gateway/internal/streaming"
@@ -225,12 +229,124 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// errorTypeForStatus — OpenAI-тип ошибки по HTTP-статусу
+// (AUD-38: раньше все ошибки имели type invalid_request_error).
+func errorTypeForStatus(status int) protocol.APIErrorType {
+	switch {
+	case status == http.StatusUnauthorized:
+		return protocol.ErrTypeAuthentication
+	case status == http.StatusForbidden:
+		return protocol.ErrTypePermission
+	case status == http.StatusNotFound:
+		return protocol.ErrTypeNotFound
+	case status == http.StatusTooManyRequests:
+		return protocol.ErrTypeRateLimit
+	case status == http.StatusBadGateway,
+		status == http.StatusServiceUnavailable:
+		return protocol.ErrTypeUpstream
+	case status >= 500:
+		return protocol.ErrTypeServerError
+	default:
+		return protocol.ErrTypeInvalidRequest
+	}
+}
+
+// statusErrorCodes — строковые коды ошибок по HTTP-статусу
+// (OpenAI-стиль; раньше отдавался числовой HTTP-код).
+var statusErrorCodes = map[int]string{
+	http.StatusBadRequest:            "bad_request",
+	http.StatusUnauthorized:          "authentication_error",
+	http.StatusForbidden:             "permission_error",
+	http.StatusNotFound:              "not_found",
+	http.StatusRequestTimeout:        "timeout",
+	http.StatusConflict:              "conflict",
+	http.StatusRequestEntityTooLarge: "payload_too_large",
+	http.StatusUnprocessableEntity:   "unprocessable",
+	http.StatusTooManyRequests:       "rate_limit_exceeded",
+	http.StatusBadGateway:            "bad_gateway",
+	http.StatusServiceUnavailable:    "service_unavailable",
+	http.StatusGatewayTimeout:        "gateway_timeout",
+}
+
+// errCodeGeneric — код ошибки по умолчанию.
+const errCodeGeneric = "error"
+
+// errorCodeForStatus — строковый код ошибки по статусу.
+func errorCodeForStatus(status int) string {
+	if code, ok := statusErrorCodes[status]; ok {
+		return code
+	}
+
+	return errCodeGeneric
+}
+
+// writeAPIError — публичный ответ ошибки OpenAI-формата:
+// {"error":{"message","type","param","code"}}.
+func writeAPIError(
+	w http.ResponseWriter,
+	status int,
+	body protocol.ErrorBody,
+) {
+	writeJSON(w, status, body.Response())
+}
+
+// writeJSONError — ошибка с автоматическим маппингом статуса
+// в type/code (OpenAI-формат, AUD-38).
 func writeJSONError(w http.ResponseWriter, code int, msg string) {
-	writeJSON(w, code, map[string]any{
-		"error": map[string]any{
-			"message": msg,
-			"type":    "invalid_request_error",
-			"code":    code,
-		},
-	})
+	writeAPIError(
+		w, code,
+		*protocol.NewErrorBody(msg, errorTypeForStatus(code)).
+			WithCode(errorCodeForStatus(code)),
+	)
+}
+
+// writeJSONErrorParam — ошибка с указанием поля запроса.
+func writeJSONErrorParam(
+	w http.ResponseWriter,
+	code int,
+	msg string,
+	param string,
+) {
+	writeAPIError(
+		w, code,
+		*protocol.NewErrorBody(msg, errorTypeForStatus(code)).
+			WithParam(param).
+			WithCode(errorCodeForStatus(code)),
+	)
+}
+
+// writeProviderError — маппинг ошибки провайдера в публичный
+// ответ (AUD-38): structured ProviderError → статус/тип/код/
+// Retry-After; 5xx upstream → 502; прочее → generic 502.
+func writeProviderError(w http.ResponseWriter, err error) {
+	var pErr *providers.ProviderError
+
+	if errors.As(err, &pErr) {
+		status := pErr.StatusCode
+
+		if status >= 500 {
+			status = http.StatusBadGateway
+		}
+
+		if d := pErr.RetryAfter; d > 0 {
+			w.Header().Set(
+				"Retry-After",
+				strconv.Itoa(int(d.Seconds())),
+			)
+		}
+
+		body := pErr.Body
+
+		if body.Type == "" {
+			body.Type = errorTypeForStatus(status)
+		}
+
+		writeAPIError(w, status, body)
+
+		return
+	}
+
+	writeJSONError(
+		w, http.StatusBadGateway, err.Error(),
+	)
 }

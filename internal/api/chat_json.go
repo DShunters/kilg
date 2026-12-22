@@ -534,7 +534,9 @@ func (s *Server) completeDirectJSON(
 			},
 		)
 
-		writeJSONError(w, http.StatusBadGateway, err.Error())
+		// AUD-38: структурированный маппинг ошибки провайдера
+		// (статус/тип/код/Retry-After).
+		writeProviderError(w, err)
 		return
 	}
 

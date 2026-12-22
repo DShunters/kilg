@@ -523,6 +523,62 @@ func (c *OpenAIClient) Complete(
 	)
 }
 
+// emitNonStreamingDelta эмитит delta-чанк из non-streaming
+// ответа (content/reasoning_content/tool_calls). Пустой delta
+// не эмитится. AUD-38.
+func emitNonStreamingDelta(
+	events chan<- ProviderEvent,
+	result protocol.ChatResponse,
+	choice protocol.Choice,
+	content string,
+) error {
+	delta := protocol.ChatMessage{Role: "assistant"}
+
+	if content != "" {
+		delta.Content = mustJSONRaw(content)
+	}
+
+	delta.ReasoningContent = choice.Message.ReasoningContent
+	delta.ToolCalls = choice.Message.ToolCalls
+
+	if len(delta.ToolCalls) == 0 &&
+		delta.ReasoningContent == "" &&
+		content == "" {
+		return nil
+	}
+
+	chunk := protocol.ChatChunk{
+		ID:      result.ID,
+		Object:  "chat.completion.chunk",
+		Created: result.Created,
+		Model:   result.Model,
+		Choices: []protocol.ChunkChoice{
+			{Index: 0, Delta: delta, FinishReason: nil},
+		},
+	}
+
+	data, err := json.Marshal(chunk)
+	if err != nil {
+		err = fmt.Errorf(
+			"marshal content chunk: %w", err,
+		)
+
+		events <- ProviderEvent{
+			Type: EventError,
+			Err:  err,
+		}
+
+		return err
+	}
+
+	events <- ProviderEvent{
+		Type: EventRawSSE,
+		Raw:  string(data),
+	}
+
+	return nil
+}
+
 // completeNonStreaming converts a JSON completion into SSE-compatible
 // ProviderEvent values.
 func (c *OpenAIClient) completeNonStreaming(
@@ -578,43 +634,13 @@ func (c *OpenAIClient) completeNonStreaming(
 	// This is the critical part that ensures that a non-streaming
 	// llama.cpp/LiteLLM/Ollama response is not reduced to only
 	// finish_reason=stop.
-	if content != "" {
-		chunk := protocol.ChatChunk{
-			ID:      result.ID,
-			Object:  "chat.completion.chunk",
-			Created: result.Created,
-			Model:   result.Model,
-			Choices: []protocol.ChunkChoice{
-				{
-					Index: 0,
-					Delta: protocol.ChatMessage{
-						Role:    "assistant",
-						Content: mustJSONRaw(content),
-					},
-					FinishReason: nil,
-				},
-			},
-		}
-
-		data, err := json.Marshal(chunk)
-		if err != nil {
-			err = fmt.Errorf(
-				"marshal content chunk: %w",
-				err,
-			)
-
-			events <- ProviderEvent{
-				Type: EventError,
-				Err:  err,
-			}
-
-			return err
-		}
-
-		events <- ProviderEvent{
-			Type: EventRawSSE,
-			Raw:  string(data),
-		}
+	// AUD-38: delta-чанк несёт не только content, но и
+	// reasoning_content + tool_calls (ранее они терялись при
+	// конвертации JSON→SSE).
+	if err := emitNonStreamingDelta(
+		events, result, choice, content,
+	); err != nil {
+		return err
 	}
 
 	// Emit final chunk.

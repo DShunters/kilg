@@ -199,11 +199,13 @@ func validateMessage(m *ChatMessage, i int) *ErrorBody {
 }
 
 func validateToolDef(t *ToolDefinition, i int) *ErrorBody {
-	if t.Type != "" && t.Type != "function" {
+	// AUD-38: type обязателен и принимает только "function"
+	// (контракт OpenAI tools[]).
+	if t.Type != "function" {
 		return NewErrorBody(
 			fmt.Sprintf(
 				"invalid tools[%d].type %q: only \"function\" "+
-					"is supported", i, t.Type,
+					"is supported (required)", i, t.Type,
 			),
 			ErrTypeInvalidRequest,
 		).WithParam(fmt.Sprintf("tools[%d].type", i)).

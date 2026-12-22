@@ -50,15 +50,6 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(req.Messages) == 0 {
-		writeJSONError(
-			w,
-			http.StatusBadRequest,
-			"messages is required",
-		)
-		return
-	}
-
 	// Если model не передан, используем DefaultModel.
 	//
 	// Это позволяет клиенту отправить:
@@ -75,11 +66,20 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	req.Model = strings.TrimSpace(req.Model)
 
 	if req.Model == "" {
-		writeJSONError(
+		writeJSONErrorParam(
 			w,
 			http.StatusBadRequest,
 			"model is required",
+			"model",
 		)
+		return
+	}
+
+	// AUD-38: структурная валидация запроса OpenAI-формата
+	// (роли, tool_call_id, tools/tool_choice, диапазоны).
+	// Ошибки — 400 с param/code в публичном контракте.
+	if body := protocol.ValidateChatRequest(&req); body != nil {
+		writeAPIError(w, http.StatusBadRequest, *body)
 		return
 	}
 
