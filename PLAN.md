@@ -3666,3 +3666,58 @@ durable streaming
   - полный прогон 15/15, race 6/6, vet 0, lint 102 (baseline);
   - README: раздел «Observability: метрики» (таблица метрик,
     настройка провайдеров, политика request_id).
+
+
+### AUD-38 (HIGH). API-стандартизация: универсальная OpenAI-совместимость для AI-harness — [ ]
+
+* **Контекст:** задача владельца (2026-12-23): сделать KILG
+  drop-in OpenAI-совместимым эндпоинтом для DeepSeek Harness,
+  Qwen-агентов, Pi Coding Agent и generic OpenAI SDK-клиентов,
+  БЕЗ адаптеров на стороне клиентов, с сохранением всех
+  KILG-расширений (jobs, Kafka, Idempotency-Key, Last-Event-ID,
+  Prefer: respond-async, direct/heavy routing, метрики, health).
+* **Аудит (Phase 1, 2026-12-23):** полная матрица —
+  `docs/API_COMPATIBILITY.md`. Baseline: 16/16 тестов,
+  coverage 73.6% (цель ≥90%; дыры: kafka 32.8%, providers 75.3%,
+  protocol 79.6%, api 80.7%).
+* **Ключевые находки аудита:**
+  1. ChatRequest: 12 полей TASK отсутствуют типизированно
+     (n, logit_bias, user, seed, tools, tool_choice,
+     parallel_tool_calls, reasoning_effort, metadata,
+     service_tier, modalities, audio) — доходят только
+     passthrough-ом через Extra/rawBody (в провайдер и Kafka
+     исходный JSON цел ✅, но валидации/маппинга нет);
+  2. ChatMessage: нет tool_call_id и refusal — multi-round tool
+     calling ломается на типизированном слое (rawBody цел);
+  3. Ошибки: type захардкожен invalid_request_error, code —
+     числовой HTTP, нет param/строчных кодов/Retry-After/
+     upstream-маппинга;
+  4. Embeddings: публичный контракт ollama-специфичный
+     (каст *ollama.Client, ollama.* в swagger);
+  5. finish_reason не нормализуется; include_usage не
+     протестирован явно; developer-role без провайдерного
+     маппинга; capability-модели провайдеров нет;
+  6. Responses API отсутствует; swagger: basePath /v1 vs
+     root-level /metrics, публичные ollama.* definitions;
+  7. ✅ Архитектурно верны: Kafka envelope Payload=rawBody
+     (полная/request с tools/reasoning/multimodal выживает),
+     ToolCall+MergeToolCallDeltas, ChatChunk-структура, SSE
+     data:+[DONE], ModelInfo с owned_by, KILG не исполняет
+     тулзы (шлюз, не агент).
+* **План фаз (TASK §23):** Phase 2 protocol models → Phase 3
+  provider normalization (capabilities, маппинг параметров,
+  finish_reason/errors) → Phase 4 chat completions (валидация,
+  precedence max_tokens/max_completion_tokens, tool calling
+  end-to-end, streaming тесты) → Phase 5 models/embeddings
+  (generic contract) → Phase 6 multimodal (сохранить AUD-29/30/31)
+  → Phase 7 Responses API (отдельный адаптер + semantic SSE) →
+  Phase 8 OpenAPI 3.1 + теги standard/killg → Phase 9
+  валидация (race, coverage ≥90%, OWASP, compatibility fixtures
+  DeepSeek/Qwen/Pi/SDK).
+* **BC-инварианты (не ломать):** все KILG-эндпоинты и их
+  семантика; jobs events + Last-Event-ID; Idempotency-Key;
+  Prefer: respond-async (202+JobAccepted только по явному
+  prefеру); direct/heavy routing; метрики/health/ready;
+  алиасы моделей; SSE-контракт jobs отделён от chat-streaming.
+* **Статус:** Phase 1 выполнено (матрица + PLAN/ROADMAP);
+  Phase 2+ — в работе.
