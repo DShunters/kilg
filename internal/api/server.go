@@ -127,6 +127,7 @@ func (s *Server) Handler() http.Handler {
 
 	// Embeddings
 	mux.HandleFunc("POST /v1/embeddings", s.handleEmbeddings)
+	mux.HandleFunc("POST /v1/responses", s.handleResponses)
 
 	return s.withAuth(withLogging(s.log, withCORS(mux)))
 }
