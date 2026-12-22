@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -12,6 +13,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/kafka-llm-gateway/gateway/internal/kafka"
 )
 
 // testAdmin — логин тестового сервера (goconst).
@@ -470,5 +473,131 @@ func TestWorkerMetrics(t *testing.T) {
 	hBad.ServeHTTP(rec4, req4)
 	if rec4.Code != http.StatusBadGateway {
 		t.Fatalf("bad worker: status = %d, want 502", rec4.Code)
+	}
+}
+
+// TestKafkaEndpoint — AUD-37: /ui/api/kafka — настройки + статус
+// кластера. Недостижимые брокеры → ha_status=unavailable (живой
+// зонд 127.0.0.1:1).
+func TestKafkaEndpoint(t *testing.T) {
+	s := newTestServer(t, time.Hour)
+	s.cfg.Kafka = KafkaSettings{
+		Brokers: []string{"127.0.0.1:1"},
+		Topics:  []string{"llm.requests"},
+		TLS:     KafkaTLSSettings{Enabled: true, ServerName: "kafka.example"},
+		SASL:    KafkaSASLSettings{Enabled: false, Note: "plan"},
+	}
+	h := s.Mount(nextHandler())
+
+	// 401 без сессии.
+	req := httptest.NewRequest(http.MethodGet, "/ui/api/kafka", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("no session: status = %d, want 401", rec.Code)
+	}
+
+	// С сессией — 200 + settings + cluster unavailable.
+	req2 := httptest.NewRequest(http.MethodGet, "/ui/api/kafka", nil)
+	for _, c := range loginCookies(t, h) {
+		req2.AddCookie(c)
+	}
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, req2)
+
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec2.Code, rec2.Body.String())
+	}
+
+	var resp struct {
+		Settings KafkaSettings    `json:"settings"`
+		Cluster  KafkaClusterInfo `json:"cluster"`
+	}
+	if err := json.Unmarshal(rec2.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	assertKafkaResponse(t, resp.Settings, resp.Cluster)
+}
+
+// assertKafkaResponse — проверки settings/cluster (cyclop-хелпер).
+func assertKafkaResponse(
+	t *testing.T,
+	settings KafkaSettings,
+	cluster KafkaClusterInfo,
+) {
+	t.Helper()
+
+	if len(settings.Brokers) != 1 || settings.Brokers[0] != "127.0.0.1:1" {
+		t.Errorf("settings brokers = %v", settings.Brokers)
+	}
+
+	if !settings.TLS.Enabled || settings.TLS.ServerName != "kafka.example" {
+		t.Errorf("settings tls = %+v", settings.TLS)
+	}
+
+	if cluster.HAStatus != "unavailable" {
+		t.Errorf("ha_status = %q, want unavailable", cluster.HAStatus)
+	}
+
+	if cluster.Error == "" {
+		t.Error("cluster error empty for unreachable brokers")
+	}
+}
+
+// loginCookies — логин и cookie сессии (cyclop-хелпер).
+func loginCookies(t *testing.T, h http.Handler) []*http.Cookie {
+	t.Helper()
+
+	body := `{"username":"` + testAdmin + `","password":"secret-pass"}`
+	lreq := httptest.NewRequest(
+		http.MethodPost, "/ui/api/login", strings.NewReader(body),
+	)
+	lrec := httptest.NewRecorder()
+	h.ServeHTTP(lrec, lreq)
+
+	return lrec.Result().Cookies()
+}
+
+// TestBuildClusterInfoHA — HA-вердикты: ok/degraded/unavailable.
+func TestBuildClusterInfoHA(t *testing.T) {
+	now := time.Now()
+
+	// 3 брокера — ok.
+	info := buildClusterInfo(
+		kafka.ClusterSnapshot{Brokers: []kafka.BrokerStatus{
+			{ID: 1}, {ID: 2}, {ID: 3},
+		}}, nil, now,
+	)
+	if info.HAStatus != "ok" || info.BrokerCount != 3 {
+		t.Errorf("3 brokers: status=%q count=%d, want ok/3", info.HAStatus, info.BrokerCount)
+	}
+
+	// 2 брокера — degraded (предупреждение).
+	info = buildClusterInfo(
+		kafka.ClusterSnapshot{Brokers: []kafka.BrokerStatus{{ID: 1}, {ID: 2}}},
+		nil, now,
+	)
+	if info.HAStatus != "degraded" {
+		t.Errorf("2 brokers: status=%q, want degraded", info.HAStatus)
+	}
+	if !strings.Contains(info.HAReason, "3") {
+		t.Errorf("reason should mention 3: %q", info.HAReason)
+	}
+
+	// 1 брокер — degraded.
+	info = buildClusterInfo(
+		kafka.ClusterSnapshot{Brokers: []kafka.BrokerStatus{{ID: 1}}}, nil, now,
+	)
+	if info.HAStatus != "degraded" {
+		t.Errorf("1 broker: status=%q, want degraded", info.HAStatus)
+	}
+
+	// Ошибка зонда — unavailable.
+	info = buildClusterInfo(
+		kafka.ClusterSnapshot{}, errors.New("connect refused"), now,
+	)
+	if info.HAStatus != "unavailable" {
+		t.Errorf("probe error: status=%q, want unavailable", info.HAStatus)
 	}
 }

@@ -25,7 +25,10 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/kafka-llm-gateway/gateway/internal/kafka"
 )
 
 const (
@@ -44,6 +47,64 @@ const (
 )
 
 // Config — конфигурация UI.
+// KafkaTLSSettings — отображение TLS-настроек Kafka.
+type KafkaTLSSettings struct {
+	Enabled    bool   `json:"enabled"`
+	Insecure   bool   `json:"insecure"`
+	CAFile     string `json:"ca_file,omitempty"`
+	ServerName string `json:"server_name,omitempty"`
+}
+
+// KafkaSASLSettings — статус SASL (планируемый ACL, AUD-25).
+type KafkaSASLSettings struct {
+	Enabled bool   `json:"enabled"`
+	Note    string `json:"note"`
+}
+
+// KafkaSettings — настройки Kafka для отображения в UI.
+// Password-подобных значений здесь нет (SASL ещё не введён) —
+// когда появится, маскировать в UI-слое.
+type KafkaSettings struct {
+	Brokers         []string          `json:"brokers"`
+	Topics          []string          `json:"topics"`
+	ConsumerGroup   string            `json:"consumer_group"`
+	WorkerGroup     string            `json:"worker_group"`
+	ConsumerStart   string            `json:"consumer_start"`
+	AutoCreate      bool              `json:"auto_create"`
+	Partitions      int               `json:"partitions"`
+	Replication     int               `json:"replication"`
+	MaxMessageBytes int64             `json:"max_message_bytes"`
+	RequestTimeout  string            `json:"request_timeout"`
+	LagInterval     string            `json:"lag_interval"`
+	AddressRewrite  string            `json:"address_rewrite,omitempty"`
+	TLS             KafkaTLSSettings  `json:"tls"`
+	SASL            KafkaSASLSettings `json:"sasl"`
+}
+
+// KafkaBrokerInfo — брокер в ответе UI API.
+type KafkaBrokerInfo struct {
+	ID        int32  `json:"id"`
+	Addr      string `json:"addr"`
+	Connected bool   `json:"connected"`
+}
+
+// KafkaClusterInfo — живой статус кластера + HA.
+type KafkaClusterInfo struct {
+	Brokers     []KafkaBrokerInfo `json:"brokers"`
+	Topics      []string          `json:"topics,omitempty"`
+	BrokerCount int               `json:"broker_count"`
+	HAStatus    string            `json:"ha_status"` // ok|degraded|unavailable
+	HAReason    string            `json:"ha_reason,omitempty"`
+	CheckedAt   string            `json:"checked_at"`
+	Error       string            `json:"error,omitempty"`
+}
+
+// kafkaCacheTTL — свежесть зонда кластера (UI-refresh 10s).
+const kafkaCacheTTL = 10 * time.Second
+
+// haMinBrokers — минимум брокеров для HA-режима.
+const haMinBrokers = 3
+
 type Config struct {
 	// Enabled — включён ли UI (UI_ENABLED).
 	Enabled bool
@@ -56,6 +117,9 @@ type Config struct {
 	Secret []byte
 	// TTL — срок жизни сессии (UI_SESSION_TTL).
 	TTL time.Duration
+	// Kafka — настройки Kafka для UI-страницы (отображение +
+	// зонд кластера).
+	Kafka KafkaSettings
 	// WorkerMetricsURL — worker /metrics для Kafka-дашборда
 	// (UI_WORKER_METRICS_URL): kafka_consumer_lag экспортируется
 	// только worker'ом. Пустая строка — endpoint выключен (503).
@@ -70,6 +134,11 @@ type Server struct {
 	secret       []byte
 	static       fs.FS
 	workerClient *http.Client
+
+	// kafkaMu/kafkaAt/kafkaSnap — кэш зонда кластера (TTL).
+	kafkaMu   sync.Mutex
+	kafkaAt   time.Time
+	kafkaSnap map[string]any
 }
 
 // New создаёт UI-сервер. Ошибка возможна только при сбое
@@ -147,6 +216,9 @@ func (s *Server) handleAPI(
 	case apiPrefix + "worker-metrics":
 		s.requireMethod(w, r, http.MethodGet)
 		s.handleWorkerMetrics(w, r)
+	case apiPrefix + "kafka":
+		s.requireMethod(w, r, http.MethodGet)
+		s.handleKafka(w, r)
 	default:
 		writeJSONError(w, http.StatusNotFound, "not found")
 	}
@@ -332,6 +404,102 @@ func (s *Server) sessionFromRequest(
 	}
 
 	return user, expires, true
+}
+
+// handleKafka возвращает настройки Kafka и живой статус кластера
+// (брокеры, HA, топики). Зонд кэшируется на kafkaCacheTTL —
+// частые refresh'ы UI не долбят кластер.
+func (s *Server) handleKafka(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	if !s.requireSession(w, r) {
+		return
+	}
+
+	now := time.Now()
+
+	s.kafkaMu.Lock()
+	fresh := s.kafkaSnap != nil && now.Sub(s.kafkaAt) < kafkaCacheTTL
+	cached := s.kafkaSnap
+	s.kafkaMu.Unlock()
+
+	if fresh {
+		writeJSON(w, http.StatusOK, cached)
+		return
+	}
+
+	tlsCfg := kafka.TLSConfig{
+		Enabled:            s.cfg.Kafka.TLS.Enabled,
+		InsecureSkipVerify: s.cfg.Kafka.TLS.Insecure,
+		CAFile:             s.cfg.Kafka.TLS.CAFile,
+		ServerName:         s.cfg.Kafka.TLS.ServerName,
+	}
+
+	snap, probeErr := kafka.ClusterInfo(
+		s.cfg.Kafka.Brokers, tlsCfg, 0,
+	)
+
+	cluster := buildClusterInfo(snap, probeErr, now)
+	resp := map[string]any{
+		"settings": s.cfg.Kafka,
+		"cluster":  cluster,
+	}
+
+	s.kafkaMu.Lock()
+	s.kafkaAt = now
+	s.kafkaSnap = resp
+	s.kafkaMu.Unlock()
+
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// buildClusterInfo — статус кластера + HA-вердикт.
+// HA: 3+ брокера — ok; 1-2 — degraded (предупреждение);
+// зонд не удался — unavailable.
+func buildClusterInfo(
+	snap kafka.ClusterSnapshot,
+	probeErr error,
+	now time.Time,
+) KafkaClusterInfo {
+	info := KafkaClusterInfo{
+		CheckedAt: now.UTC().Format(time.RFC3339),
+	}
+
+	if probeErr != nil {
+		info.HAStatus = "unavailable"
+		info.HAReason = probeErr.Error()
+		info.Error = probeErr.Error()
+		return info
+	}
+
+	for _, b := range snap.Brokers {
+		info.Brokers = append(info.Brokers, KafkaBrokerInfo{
+			ID:        b.ID,
+			Addr:      b.Addr,
+			Connected: b.Connected,
+		})
+	}
+
+	info.BrokerCount = len(info.Brokers)
+	info.Topics = snap.Topics
+
+	switch {
+	case info.BrokerCount >= haMinBrokers:
+		info.HAStatus = "ok"
+		info.HAReason = "HA: " + strconv.Itoa(info.BrokerCount) +
+			" брокеров (требуется " + strconv.Itoa(haMinBrokers) + ")"
+	case info.BrokerCount > 0:
+		info.HAStatus = "degraded"
+		info.HAReason = "HA не гарантирован: брокеров " +
+			strconv.Itoa(info.BrokerCount) + ", для HA нужно " +
+			strconv.Itoa(haMinBrokers)
+	default:
+		info.HAStatus = "degraded"
+		info.HAReason = "брокеры не обнаружены в метаданных кластера"
+	}
+
+	return info
 }
 
 // requireSession — 401, если запрос без валидной сессии.

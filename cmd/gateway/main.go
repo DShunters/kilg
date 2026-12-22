@@ -230,7 +230,38 @@ func initUIServer(
 		Secret:           []byte(cfg.UISessionSecret),
 		TTL:              cfg.UISessionTTL,
 		WorkerMetricsURL: cfg.UIWorkerMetricsURL,
-		Log:              log,
+		Kafka: ui.KafkaSettings{
+			Brokers: cfg.KafkaBrokers,
+			Topics: []string{
+				cfg.KafkaRequestTopic,
+				cfg.KafkaEventsTopic,
+				cfg.KafkaCompletedTopic,
+				cfg.KafkaFailedTopic,
+				cfg.KafkaDLQTopic,
+			},
+			ConsumerGroup:   cfg.KafkaConsumerGroup,
+			WorkerGroup:     cfg.KafkaWorkerGroup,
+			ConsumerStart:   cfg.KafkaConsumerStart,
+			AutoCreate:      cfg.KafkaAutoCreate,
+			Partitions:      cfg.KafkaPartitions,
+			Replication:     cfg.KafkaReplication,
+			MaxMessageBytes: cfg.KafkaMaxMessageBytes,
+			RequestTimeout:  cfg.KafkaRequestTimeout.String(),
+			LagInterval:     cfg.KafkaLagInterval.String(),
+			AddressRewrite:  cfg.KafkaAddressRewrite,
+			TLS: ui.KafkaTLSSettings{
+				Enabled:    cfg.KafkaTLS,
+				Insecure:   cfg.KafkaTLSInsecure,
+				CAFile:     cfg.KafkaTLSCAFile,
+				ServerName: cfg.KafkaTLSServerName,
+			},
+			SASL: ui.KafkaSASLSettings{
+				Enabled: false,
+				Note: "SASL/ACL не настроен — доступ к топикам по " +
+					"логину/паролю планируется (AUD-25)",
+			},
+		},
+		Log: log,
 	})
 	if uiErr != nil {
 		log.Error("ui init failed", "err", uiErr)

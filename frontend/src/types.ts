@@ -81,3 +81,36 @@ export interface HealthResponse {
 export interface ApiErrorBody {
   error?: { message?: string; type?: string; code?: number };
 }
+/** GET /ui/api/kafka — настройки + живой статус кластера (AUD-37). */
+export interface KafkaInfoResponse {
+  settings: {
+    brokers: string[];
+    topics: string[];
+    consumer_group: string;
+    worker_group: string;
+    consumer_start: string;
+    auto_create: boolean;
+    partitions: number;
+    replication: number;
+    max_message_bytes: number;
+    request_timeout: string;
+    lag_interval: string;
+    address_rewrite?: string;
+    tls: {
+      enabled: boolean;
+      insecure: boolean;
+      ca_file?: string;
+      server_name?: string;
+    };
+    sasl: { enabled: boolean; note: string };
+  };
+  cluster: {
+    brokers: Array<{ id: number; addr: string; connected: boolean }>;
+    topics?: string[];
+    broker_count: number;
+    ha_status: "ok" | "degraded" | "unavailable";
+    ha_reason?: string;
+    checked_at: string;
+    error?: string;
+  };
+}
