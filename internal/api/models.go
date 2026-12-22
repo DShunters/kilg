@@ -5,7 +5,42 @@ import (
 	"time"
 
 	"github.com/kafka-llm-gateway/gateway/internal/protocol"
+	"github.com/kafka-llm-gateway/gateway/internal/providers"
 )
+
+// providerCapabilities возвращает additive-блок capabilities
+// для /v1/models (AUD-38 Phase 5). nil — провайдер неизвестен
+// (нет выдуманных данных).
+func (s *Server) providerCapabilities(
+	name string,
+) *protocol.ModelCapabilities {
+	if name == "" {
+		return nil
+	}
+
+	prov, ok := s.providers[name]
+	if !ok {
+		return nil
+	}
+
+	caps := providers.CapabilitiesOf(prov)
+
+	return &protocol.ModelCapabilities{
+		ChatCompletions:   caps.ChatCompletions,
+		Streaming:         caps.Streaming,
+		ToolCalling:       caps.ToolCalling,
+		ParallelToolCalls: caps.ParallelToolCalls,
+		Reasoning:         caps.Reasoning,
+		DeveloperRole:     caps.DeveloperRole,
+		Vision:            caps.Vision,
+		Video:             caps.Video,
+		Audio:             caps.Audio,
+		JSONMode:          caps.JSONMode,
+		JSONSchema:        caps.JSONSchema,
+		Embeddings:        caps.Embeddings,
+		UsageInStreaming:  caps.UsageInStreaming,
+	}
+}
 
 // Константы полей/провайдеров (goconst, AUD-37).
 const (
@@ -41,6 +76,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 			OwnedBy:       "gateway",
 			Provider:      provider,
 			ContextLength: ctxLen,
+			Capabilities:  s.providerCapabilities(provider),
 		})
 	}
 	writeJSON(w, http.StatusOK, protocol.ModelsList{Object: "list", Data: data})
@@ -85,6 +121,7 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 				OwnedBy:       "gateway",
 				Provider:      provider,
 				ContextLength: ctxLen,
+				Capabilities:  s.providerCapabilities(provider),
 			})
 			return
 		}

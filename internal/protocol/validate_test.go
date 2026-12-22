@@ -444,7 +444,7 @@ func TestEmbeddingsResponseShape(t *testing.T) {
 		Data: []EmbeddingData{{
 			Object:    "embedding",
 			Index:     0,
-			Embedding: []float64{0.1, 0.2},
+			Embedding: mustRaw(t, []float64{0.1, 0.2}),
 		}},
 		Model: "m",
 		Usage: &EmbeddingsUsage{PromptTokens: 5, TotalTokens: 5},
@@ -470,5 +470,55 @@ func TestEmbeddingsResponseShape(t *testing.T) {
 	}
 	if _, ok := item["embedding"]; !ok {
 		t.Error("embedding missing")
+	}
+}
+
+// mustRaw кодирует слайс float64 в json.RawMessage (тестовый хелпер).
+func mustRaw(
+	t *testing.T,
+	vec []float64,
+) json.RawMessage {
+	t.Helper()
+
+	raw, err := FloatsToRaw(vec)
+	if err != nil {
+		t.Fatalf("FloatsToRaw: %v", err)
+	}
+
+	return raw
+}
+
+// TestEncodeEmbeddingBase64 — кодировка вектора в base64
+// (float32 little-endian, формат OpenAI).
+func TestEncodeEmbeddingBase64(t *testing.T) {
+	// 1.0f = 0x3F800000; LE: 00 00 80 3F → base64 "AACAPw==".
+	got, err := EncodeEmbeddingBase64([]float64{1.0})
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+
+	if got != "AACAPw==" {
+		t.Errorf("got %q, want AACAPw==", got)
+	}
+
+	// Пустой вектор → пустая строка.
+	got2, err := EncodeEmbeddingBase64(nil)
+	if err != nil {
+		t.Fatalf("encode nil: %v", err)
+	}
+	if got2 != "" {
+		t.Errorf("nil = %q", got2)
+	}
+}
+
+// TestFloatsToRaw — кодирование вектора в JSON-массив.
+func TestFloatsToRaw(t *testing.T) {
+	raw, err := FloatsToRaw([]float64{0.5, 0.25})
+	if err != nil {
+		t.Fatalf("FloatsToRaw: %v", err)
+	}
+
+	if string(raw) != "[0.5,0.25]" {
+		t.Errorf("raw = %s", raw)
 	}
 }

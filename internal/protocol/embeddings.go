@@ -2,7 +2,12 @@
 
 package protocol
 
-import "encoding/json"
+import (
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"math"
+)
 
 // AUD-38: generic OpenAI-совместимый контракт embeddings.
 // Публичный API больше не зависит от ollama-специфичных структур.
@@ -22,10 +27,39 @@ type EmbeddingsRequest struct {
 }
 
 // EmbeddingData — один вектор в ответе.
+//
+// Embedding — json.RawMessage: массив float64 (encoding_format
+// float/float32) либо base64-строка (encoding_format base64,
+// OpenAI-форма: embedding заменяется строкой).
 type EmbeddingData struct {
-	Object    string    `json:"object"`
-	Index     int       `json:"index"`
-	Embedding []float64 `json:"embedding"`
+	Object    string          `json:"object"`
+	Index     int             `json:"index"`
+	Embedding json.RawMessage `json:"embedding"`
+}
+
+// FloatsToRaw кодирует вектор как JSON-массив float64.
+func FloatsToRaw(vec []float64) (json.RawMessage, error) {
+	data, err := json.Marshal(vec)
+	if err != nil {
+		return nil, err
+	}
+
+	return json.RawMessage(data), nil
+}
+
+// EncodeEmbeddingBase64 кодирует вектор в base64 (float32,
+// little-endian) — формат OpenAI encoding_format=base64.
+func EncodeEmbeddingBase64(vec []float64) (string, error) {
+	buf := make([]byte, 0, len(vec)*4)
+	var scratch [4]byte
+
+	for _, v := range vec {
+		bits := math.Float32bits(float32(v))
+		binary.LittleEndian.PutUint32(scratch[:], bits)
+		buf = append(buf, scratch[:]...)
+	}
+
+	return base64.StdEncoding.EncodeToString(buf), nil
 }
 
 // EmbeddingsUsage — учёт токенов embeddings-запроса.

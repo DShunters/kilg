@@ -2,6 +2,12 @@
 
 package providers
 
+import (
+	"context"
+
+	"github.com/kafka-llm-gateway/gateway/internal/protocol"
+)
+
 // AUD-38 Phase 3: модель возможностей провайдеров.
 //
 // Принципы:
@@ -68,6 +74,24 @@ type Capabilities struct {
 // консервативный дефолт).
 type CapabilitiesDescriber interface {
 	Capabilities() Capabilities
+}
+
+// Embedder — опциональный интерфейс провайдеров с поддержкой
+// POST /embeddings (AUD-38 Phase 5). Публичный контракт
+// embeddings больше не зависит от конкретных типов провайдеров.
+type Embedder interface {
+	Embeddings(
+		ctx context.Context,
+		req *protocol.EmbeddingsRequest,
+	) (*protocol.EmbeddingsResponse, error)
+}
+
+// EmbedderOf возвращает провайдера как Embedder; false — если
+// провайдер не поддерживает embeddings.
+func EmbedderOf(p Provider) (Embedder, bool) {
+	e, ok := p.(Embedder)
+
+	return e, ok
 }
 
 // CapabilitiesOf возвращает возможности провайдера. Если

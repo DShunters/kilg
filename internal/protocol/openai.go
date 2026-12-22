@@ -314,6 +314,26 @@ type ChunkChoice struct {
 	FinishReason *string     `json:"finish_reason"`
 }
 
+// ModelCapabilities — возможности провайдера модели
+// (additive-поле /v1/models, AUD-38 Phase 5). Отражает
+// providers.Capabilities; неизвестные возможности не
+// выдумываются.
+type ModelCapabilities struct {
+	ChatCompletions   bool `json:"chat_completions"`
+	Streaming         bool `json:"streaming"`
+	ToolCalling       bool `json:"tool_calling"`
+	ParallelToolCalls bool `json:"parallel_tool_calls"`
+	Reasoning         bool `json:"reasoning"`
+	DeveloperRole     bool `json:"developer_role"`
+	Vision            bool `json:"vision"`
+	Video             bool `json:"video"`
+	Audio             bool `json:"audio"`
+	JSONMode          bool `json:"json_mode"`
+	JSONSchema        bool `json:"json_schema"`
+	Embeddings        bool `json:"embeddings"`
+	UsageInStreaming  bool `json:"usage_in_streaming"`
+}
+
 // ModelInfo is an entry in /v1/models.
 type ModelInfo struct {
 	ID      string `json:"id"`
@@ -324,6 +344,9 @@ type ModelInfo struct {
 	// Additive fields: older clients ignore them (BC).
 	Provider      string `json:"provider,omitempty"`
 	ContextLength int64  `json:"context_length,omitempty"`
+	// Capabilities — additive (AUD-38); nil, если провайдер
+	// не известен (нет выдуманных данных).
+	Capabilities *ModelCapabilities `json:"capabilities,omitempty"`
 }
 
 // ModelsList is the /v1/models response.

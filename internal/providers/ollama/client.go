@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/kafka-llm-gateway/gateway/internal/config"
+	"github.com/kafka-llm-gateway/gateway/internal/protocol"
 	"github.com/kafka-llm-gateway/gateway/internal/providers"
 )
 
@@ -630,15 +631,20 @@ type EmbeddingsResponse struct {
 }
 
 // Embed computes embeddings for the given inputs.
-func (c *Client) Embed(
+// ollamaEmbedRaw — сырой ответ /api/embed.
+type ollamaEmbedRaw struct {
+	Embeddings      [][]float64 `json:"embeddings"`
+	Model           string      `json:"model"`
+	PromptEvalCount int         `json:"prompt_eval_count"`
+}
+
+// embedHTTP выполняет POST /api/embed (общая транспортная часть
+// для Embed и Embeddings-адаптера, AUD-38 Phase 5).
+func (c *Client) embedHTTP(
 	ctx context.Context,
 	model string,
 	inputs []string,
-) (*EmbeddingsResponse, error) {
-	if model == "" {
-		model = c.cfg.OllamaEmbedModel
-	}
-
+) (*ollamaEmbedRaw, error) {
 	body, err := json.Marshal(map[string]any{
 		"model": model,
 		"input": inputs,
@@ -685,16 +691,30 @@ func (c *Client) Embed(
 		)
 	}
 
-	var raw struct {
-		Embeddings [][]float64 `json:"embeddings"`
-		Model      string      `json:"model"`
-	}
+	var raw ollamaEmbedRaw
 
 	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
 		return nil, fmt.Errorf(
 			"ollama embed decode: %w",
 			err,
 		)
+	}
+
+	return &raw, nil
+}
+
+func (c *Client) Embed(
+	ctx context.Context,
+	model string,
+	inputs []string,
+) (*EmbeddingsResponse, error) {
+	if model == "" {
+		model = c.cfg.OllamaEmbedModel
+	}
+
+	raw, err := c.embedHTTP(ctx, model, inputs)
+	if err != nil {
+		return nil, err
 	}
 
 	out := &EmbeddingsResponse{
@@ -715,4 +735,114 @@ func (c *Client) Embed(
 	}
 
 	return out, nil
+}
+
+// Embeddings реализует providers.Embedder — generic-контракт
+// OpenAI POST /embeddings (AUD-38 Phase 5).
+//
+// Документированные маппинги Ollama → OpenAI:
+//
+//   - encoding_format=base64: вектор кодируется шлюзом
+//     (float32 little-endian → base64); Ollama всегда отдаёт
+//     float-массивы;
+//   - dimensions: Ollama не умеет генерировать заданную
+//     размерность — векторы усекаются до первых N значений
+//     (Matryoshka-семантика: первые размерности наиболее
+//     информативны);
+//   - user: Ollama не имеет поля user — параметр принимается
+//     и игнорируется (passthrough-документация);
+//   - usage: prompt_tokens из prompt_eval_count /api/embed.
+func (c *Client) Embeddings(
+	ctx context.Context,
+	req *protocol.EmbeddingsRequest,
+) (*protocol.EmbeddingsResponse, error) {
+	if req == nil {
+		return nil, fmt.Errorf("nil embeddings request")
+	}
+
+	inputs, err := req.Inputs()
+	if err != nil {
+		return nil, err
+	}
+
+	model := req.Model
+	if model == "" {
+		model = c.cfg.OllamaEmbedModel
+	}
+
+	raw, err := c.embedHTTP(ctx, model, inputs)
+	if err != nil {
+		return nil, err
+	}
+
+	out := &protocol.EmbeddingsResponse{
+		Object: "list",
+		Model:  raw.Model,
+	}
+
+	data, err := buildEmbeddingData(raw.Embeddings, req)
+	if err != nil {
+		return nil, err
+	}
+
+	out.Data = data
+
+	if raw.PromptEvalCount > 0 {
+		out.Usage = &protocol.EmbeddingsUsage{
+			PromptTokens: raw.PromptEvalCount,
+			TotalTokens:  raw.PromptEvalCount,
+		}
+	}
+
+	return out, nil
+}
+
+// buildEmbeddingData кодирует векторы Ollama в OpenAI-форму:
+// Matryoshka-усечение до dimensions, base64 или float-массив.
+func buildEmbeddingData(
+	vectors [][]float64,
+	req *protocol.EmbeddingsRequest,
+) ([]protocol.EmbeddingData, error) {
+	out := make(
+		[]protocol.EmbeddingData, 0, len(vectors),
+	)
+
+	for i, vec := range vectors {
+		// Matryoshka-усечение до запрошенных размерностей.
+		if req.Dimensions != nil && *req.Dimensions > 0 &&
+			len(vec) > *req.Dimensions {
+			vec = vec[:*req.Dimensions]
+		}
+
+		encoded, err := encodeEmbedding(vec, req.EncodingFormat)
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(out, protocol.EmbeddingData{
+			Object:    "embedding",
+			Index:     i,
+			Embedding: encoded,
+		})
+	}
+
+	return out, nil
+}
+
+// encodeEmbedding кодирует один вектор согласно
+// encoding_format (base64 → строка; иначе float-массив).
+func encodeEmbedding(
+	vec []float64,
+	format string,
+) (json.RawMessage, error) {
+	if format == "base64" {
+		encoded, err := protocol.EncodeEmbeddingBase64(vec)
+		if err != nil {
+			return nil, err
+		}
+
+		return json.Marshal(encoded)
+	}
+
+	return protocol.FloatsToRaw(vec)
 }
