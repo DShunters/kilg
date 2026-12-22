@@ -96,6 +96,18 @@ func TestLoginRateLimitEndpoint(t *testing.T) {
 		t.Error("Retry-After header missing")
 	}
 
+	// Тот же IP, другой порт — лимит общий (ключ без порта).
+	reqPort := httptest.NewRequest(
+		http.MethodPost, "/ui/api/login", strings.NewReader(body),
+	)
+	reqPort.RemoteAddr = "203.0.113.7:54321"
+	recPort := httptest.NewRecorder()
+	h.ServeHTTP(recPort, reqPort)
+
+	if recPort.Code != http.StatusTooManyRequests {
+		t.Fatalf("same IP other port: status = %d, want 429", recPort.Code)
+	}
+
 	// Другой IP — не ограничен.
 	req2 := httptest.NewRequest(
 		http.MethodPost, "/ui/api/login", strings.NewReader(body),

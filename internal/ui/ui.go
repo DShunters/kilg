@@ -265,7 +265,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// OWASP A07: brute-force защита — 10 попыток/минуту на IP.
-	if !s.loginLimiter.allow(r.RemoteAddr) {
+	// Ключ — IP без порта: каждый запрос приходит с нового
+	// исходного порта, RemoteAddr как ключ лимит никогда не
+	// накапливал бы.
+	if !s.loginLimiter.allow(clientIP(r.RemoteAddr)) {
 		w.Header().Set("Retry-After", "60")
 		writeJSONError(w, http.StatusTooManyRequests,
 			"too many login attempts, try later")

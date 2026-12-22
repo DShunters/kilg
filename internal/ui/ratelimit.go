@@ -11,6 +11,7 @@
 package ui
 
 import (
+	"net"
 	"sync"
 	"time"
 )
@@ -35,6 +36,17 @@ func newLoginLimiter() *loginLimiter {
 		attempts: map[string][]time.Time{},
 		now:      time.Now,
 	}
+}
+
+// clientIP извлекает IP из RemoteAddr (без порта). Невалидный
+// адрес — исходная строка (fallback, лимит по строке).
+func clientIP(remoteAddr string) string {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		return remoteAddr
+	}
+
+	return host
 }
 
 // allow фиксирует попытку и сообщает, разрешён ли вход.
