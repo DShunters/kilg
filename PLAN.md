@@ -3668,7 +3668,7 @@ durable streaming
     настройка провайдеров, политика request_id).
 
 
-### AUD-38 (HIGH). API-стандартизация: универсальная OpenAI-совместимость для AI-harness — [ ]
+### AUD-38 (HIGH). API-стандартизация: универсальная OpenAI-совместимость для AI-harness — [x]
 
 * **Контекст:** задача владельца (2026-12-23): сделать KILG
   drop-in OpenAI-совместимым эндпоинтом для DeepSeek Harness,
@@ -3719,5 +3719,41 @@ durable streaming
   Prefer: respond-async (202+JobAccepted только по явному
   prefеру); direct/heavy routing; метрики/health/ready;
   алиасы моделей; SSE-контракт jobs отделён от chat-streaming.
-* **Статус:** Phase 1 выполнено (матрица + PLAN/ROADMAP);
-  Phase 2+ — в работе.
+* **Статус (2026-12-23): выполнено, фазы 1-9.**
+  * Phase 1 audit — `808b504` (матрица docs/API_COMPATIBILITY.md);
+  * Phase 2 protocol models — `2307a8e` (ChatRequest 12 полей,
+    ChatMessage.tool_call_id/refusal, tools schemas,
+    ErrorResponse type/param/code, Extra-passthrough);
+  * Phase 3 provider normalization — `ee29a1f`
+    (providers.Capabilities 13 категорий, ApplyCapabilityMapping,
+    developer-role, finish_reason, ProviderError+Retry-After);
+  * Phase 4 chat completions — `2bc1414` (валидация 400 с param,
+    precedence max_completion_tokens, tool calling end-to-end,
+    streaming-контракты, error mapping 8 статусов);
+  * Phase 5 models/embeddings — `8d5207e` (generic embeddings
+    через providers.Embedder, base64/dimensions, capabilities
+    в /v1/models; ollama.* из публичного API удалён);
+  * Phase 6 multimodal — `467abdb` (Vision/Video routing
+    AUD-29/30/31 сохранены; capability-консистентность тесты;
+    ollama developer/image-parts);
+  * Phase 7 Responses API — `43d319c` (POST /v1/responses:
+    отдельный адаптер, semantic SSE response.created/…/completed,
+    heavy через Kafka, SDK-шорткаты input-items);
+  * Phase 8 docs — `4fa9369` (basePath-фикс, теги
+    standard/killg, /v1/responses в swagger; Swagger 2.0 —
+    ограничение swag v1.16.4 задокументировано);
+  * Phase 9 validation — `1b75476` + фикс usage: kafka coverage
+    34%→50%, OWASP docs/SECURITY_AUDIT.md (A01-A10, критичных
+    находок нет), SDK-fixtures (chat/responses/embeddings/models
+    wire-формы), live-проверки (models+capabilities, chat
+    sync/stream, responses sync/stream через Kafka, embeddings
+    502-формат при лежачем ollama).
+  * **Coverage:** total 76.0% (baseline 73.6%); цель ≥90% —
+    дыры: cmd/* (main-функции), kafka (50%), providermetrics
+    (69%), worker (77%) — продолжение в BACKLOG (AUD-24).
+  * **Известные остатки (не блокеры):** usage heavy non-stream
+    (предсуществующее: worker/provider не эмитит usage —
+    проверить stream_options.include_usage у heavy-провайдера);
+    Last-Event-ID replay для responses-стримов;
+    previous_response_id (stateless); UI_SESSION_SECRET
+    (AUD-37), secrets.env (AUD-36).

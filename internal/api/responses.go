@@ -194,7 +194,8 @@ func (s *Server) respondResponsesAsync(
 	defer s.dispatch.Unregister(requestID)
 
 	mapper := newResponsesMapper()
-	source := dispatcherEventSource(stream)
+	usageSink := new(json.RawMessage)
+	source := dispatcherEventSource(stream, usageSink)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
@@ -202,6 +203,7 @@ func (s *Server) respondResponsesAsync(
 	s.consumeResponses(
 		w, r, requestID, route.Provider,
 		ctx, source, mapper, flusher, isStream,
+		usageSink,
 	)
 }
 
@@ -237,9 +239,12 @@ func providerEventSource(
 	}
 }
 
-// dispatcherEventSource адаптирует Kafka-dispatcher.
+// dispatcherEventSource адаптирует Kafka-dispatcher;
+// usageSink получает usage из терминального Completed-события
+// (async-путь: usage не приходит в SSE-чанках).
 func dispatcherEventSource(
 	stream *streaming.Stream,
+	usageSink *json.RawMessage,
 ) eventSource {
 	return func(
 		ctx context.Context,
@@ -256,6 +261,8 @@ func dispatcherEventSource(
 				}
 
 				if ev.Type != protocol.TypeRawSSE {
+					captureCompletedUsage(ev, usageSink)
+
 					if isTerminal(ev.Type) {
 						return nil
 					}
@@ -273,6 +280,37 @@ func dispatcherEventSource(
 				}
 			}
 		}
+	}
+}
+
+// applyAsyncUsage — usage из Completed-события, если чанки
+// его не принесли (non-stream heavy).
+func applyAsyncUsage(
+	mapper *responsesMapper,
+	usageSink *json.RawMessage,
+) {
+	if usageSink != nil &&
+		len(*usageSink) > 0 &&
+		len(mapper.acc.usage) == 0 {
+		mapper.acc.usage = *usageSink
+	}
+}
+
+// captureCompletedUsage извлекает usage из терминального
+// Completed-события в usageSink (async-путь).
+func captureCompletedUsage(
+	ev protocol.Event,
+	usageSink *json.RawMessage,
+) {
+	if ev.Type != protocol.TypeCompleted || usageSink == nil {
+		return
+	}
+
+	var p protocol.CompletedPayload
+
+	if json.Unmarshal(ev.Payload, &p) == nil &&
+		len(p.Usage) > 0 {
+		*usageSink = p.Usage
 	}
 }
 
@@ -384,6 +422,7 @@ func (s *Server) consumeResponses(
 	mapper *responsesMapper,
 	flusher http.Flusher,
 	stream bool,
+	usageSink *json.RawMessage,
 ) {
 	if stream {
 		streaming.SSEHeaders(w)
@@ -419,6 +458,8 @@ func (s *Server) consumeResponses(
 
 		return
 	}
+
+	applyAsyncUsage(mapper, usageSink)
 
 	if stream {
 		for _, ev := range mapper.finish() {

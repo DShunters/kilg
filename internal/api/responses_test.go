@@ -472,6 +472,10 @@ func TestResponsesAsyncHeavyStream(t *testing.T) {
 		Timestamp: time.Now(),
 		Payload: mustMarshal(t, protocol.CompletedPayload{
 			Content: "привет",
+			Usage: json.RawMessage(
+				`{"prompt_tokens":3,"completion_tokens":1,` +
+					`"total_tokens":4}`,
+			),
 		}),
 	})
 
@@ -482,6 +486,39 @@ func TestResponsesAsyncHeavyStream(t *testing.T) {
 	}
 
 	assertAsyncSSE(t, rec.Body.String())
+	assertAsyncUsageFromCompleted(t, rec.Body.String())
+}
+
+// assertAsyncUsageFromCompleted — usage из терминального
+// Completed-события попадает в response.completed.
+func assertAsyncUsageFromCompleted(
+	t *testing.T,
+	body string,
+) {
+	t.Helper()
+
+	events := parseResponsesSSE(t, body)
+
+	var last string
+
+	for _, ev := range events {
+		if ev[0] == evCompleted {
+			last = ev[1]
+		}
+	}
+
+	var wrap struct {
+		Response protocol.ResponsesResponse `json:"response"`
+	}
+
+	if err := json.Unmarshal([]byte(last), &wrap); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	if wrap.Response.Usage == nil ||
+		wrap.Response.Usage.TotalTokens != 4 {
+		t.Errorf("usage = %+v", wrap.Response.Usage)
+	}
 }
 
 func assertAsyncChatPayload(t *testing.T, srv *Server) {
@@ -514,6 +551,7 @@ func assertAsyncSSE(t *testing.T, body string) {
 	}
 
 	var lastType string
+
 	var sawDelta bool
 
 	for _, ev := range events {
