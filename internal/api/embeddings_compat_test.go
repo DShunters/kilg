@@ -119,11 +119,20 @@ func capabilitiesTestServer(t *testing.T) *Server {
 				Vision: true, Video: true,
 			},
 		},
+		providerLitellm: &capsTestProvider{
+			fakeStreamProvider: fakeStreamProvider{name: providerLitellm},
+			caps: providers.Capabilities{
+				ChatCompletions: true, Streaming: true,
+				ToolCalling: true, DeveloperRole: true,
+				Vision: true, Video: true,
+			},
+		},
 		providerOllama: &capsTestProvider{
 			fakeStreamProvider: fakeStreamProvider{name: providerOllama},
 			caps: providers.Capabilities{
 				ChatCompletions: true, Streaming: true,
 				ToolCalling: false, Embeddings: true,
+				Vision: true, // AUD-30: best-effort
 			},
 		},
 	})

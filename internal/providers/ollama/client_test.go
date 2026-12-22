@@ -377,3 +377,38 @@ func TestEnsureSuccess(t *testing.T) {
 		t.Errorf("err = %v, want status 503", err)
 	}
 }
+
+// TestBuildOllamaPromptDeveloperMapped — AUD-38: роль developer
+// маппится в System (ollama native не знает developer).
+func TestBuildOllamaPromptDeveloperMapped(t *testing.T) {
+	prompt := buildOllamaPrompt([]providers.Message{
+		{Role: "developer", Content: "rules"},
+		{Role: "user", Content: "hi"},
+	})
+
+	if !strings.Contains(prompt, "System: rules") {
+		t.Errorf("developer not mapped to System: %q", prompt)
+	}
+	if strings.Contains(prompt, "developer:") {
+		t.Errorf("developer role leaked into prompt: %q", prompt)
+	}
+}
+
+// TestBuildOllamaPromptImageParts — AUD-38 Phase 6: vision
+// best-effort — image_url-части сохраняются в prompt как есть
+// (не теряются молча).
+func TestBuildOllamaPromptImageParts(t *testing.T) {
+	parts := `[{"type":"text","text":"what is this?"},` +
+		`{"type":"image_url","image_url":{"url":"data:image/png;base64,AAA"}}]`
+
+	prompt := buildOllamaPrompt([]providers.Message{
+		{Role: "user", Content: parts},
+	})
+
+	if !strings.Contains(prompt, "image_url") {
+		t.Errorf("image_url part lost: %q", prompt)
+	}
+	if !strings.Contains(prompt, "what is this?") {
+		t.Errorf("text part lost: %q", prompt)
+	}
+}
