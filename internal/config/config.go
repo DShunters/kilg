@@ -71,6 +71,10 @@ type Config struct {
 	// dashboard (kafka_consumer_lag exported only by worker).
 	UIWorkerMetricsURL string
 
+	// JobsMaxStored — предельное число задач в in-memory store
+	// gateway (защита от роста памяти; 0 = без лимита).
+	JobsMaxStored int
+
 	// Kafka TLS (AUD-25).
 	KafkaTLS           bool   // включить TLS к брокерам
 	KafkaTLSInsecure   bool   // не проверять сертификат (self-signed)
@@ -151,6 +155,8 @@ func Default() Config {
 		OllamaContextSize:  0,
 		UIWorkerMetricsURL: "http://127.0.0.1:18081/metrics",
 
+		JobsMaxStored: 1000,
+
 		HeavyBaseURL:   "https://deep.llm.net/v1",
 		HeavyModel:     "HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF:Q6_K_P",
 		HeavyTimeout:   2 * time.Hour,
@@ -220,6 +226,7 @@ func Load() Config {
 	c.LiteLLMContextSize = getInt("LITELLM_CONTEXT_SIZE", c.LiteLLMContextSize)
 	c.OllamaContextSize = getInt("OLLAMA_CONTEXT_SIZE", c.OllamaContextSize)
 	c.UIWorkerMetricsURL = getEnv("UI_WORKER_METRICS_URL", c.UIWorkerMetricsURL)
+	c.JobsMaxStored = getInt("JOBS_MAX_STORED", c.JobsMaxStored)
 	c.ProviderMetricsEnabled = getBool("PROVIDER_METRICS_ENABLED", c.ProviderMetricsEnabled)
 	c.ProviderMetricsInterval = getDuration("PROVIDER_METRICS_INTERVAL", c.ProviderMetricsInterval)
 	c.ProviderMetricsTimeout = getDuration("PROVIDER_METRICS_TIMEOUT", c.ProviderMetricsTimeout)

@@ -44,15 +44,28 @@ type Store interface {
 }
 
 // MemoryStore is a mutex-protected in-memory job store.
+//
+// maxJobs — предельное число хранимых задач (0 = без лимита).
+// При превышении лимита удаляются старейшие ТЕРМИНАЛЬНЫЕ задачи
+// (completed/failed/cancelled); queued/running никогда не
+// вытесняются. Это защита от неограниченного роста памяти
+// (audit утечек, AUD-37): Kafka — источник истины, удалённые
+// задачи восстанавливаются реплеем событий llm.events.
 type MemoryStore struct {
-	mu    sync.RWMutex
-	jobs  map[string]*Job
-	order []string
+	mu      sync.RWMutex
+	jobs    map[string]*Job
+	order   []string
+	maxJobs int
 }
 
-// NewMemoryStore creates an empty store.
-func NewMemoryStore() *MemoryStore {
-	return &MemoryStore{jobs: map[string]*Job{}}
+// NewMemoryStore creates an empty store with a max job count
+// limit (0 = unlimited).
+func NewMemoryStore(maxJobs int) *MemoryStore {
+	if maxJobs < 0 {
+		maxJobs = 0
+	}
+
+	return &MemoryStore{jobs: map[string]*Job{}, maxJobs: maxJobs}
 }
 
 // Create adds a new job. It fails if the id already exists.
@@ -64,7 +77,29 @@ func (s *MemoryStore) Create(job *Job) error {
 	}
 	s.jobs[job.ID] = job
 	s.order = append(s.order, job.ID)
+	s.evictLocked()
 	return nil
+}
+
+// evictLocked removes oldest terminal jobs over the limit.
+// Never evicts queued/running (correctness over memory).
+func (s *MemoryStore) evictLocked() {
+	if s.maxJobs <= 0 || len(s.order) <= s.maxJobs {
+		return
+	}
+
+	for i := 0; i < len(s.order) && len(s.order) > s.maxJobs; {
+		id := s.order[i]
+		j, ok := s.jobs[id]
+
+		if !ok || !isTerminalStatus(j.Status) {
+			i++
+			continue
+		}
+
+		delete(s.jobs, id)
+		s.order = append(s.order[:i], s.order[i+1:]...)
+	}
 }
 
 // Get returns a copy of the job.

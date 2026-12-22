@@ -108,8 +108,10 @@ func main() {
 	httpServer := &http.Server{
 		Addr:    cfg.WorkerHTTPAddr,
 		Handler: mux,
-
+		// AUD-37 audit: idle keep-alive соединения не копятся
+		// бесконечно. WriteTimeout не ставим — SSE-стримы.
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       90 * time.Second,
 	}
 
 	ctx, stop := signal.NotifyContext(

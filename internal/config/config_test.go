@@ -446,6 +446,7 @@ func TestLoadUIConfig(t *testing.T) {
 // worker URL метрик.
 func TestLoadContextConfig(t *testing.T) {
 	keys := []string{
+		"JOBS_MAX_STORED",
 		"HEAVY_CONTEXT_SIZE",
 		"LITELLM_CONTEXT_SIZE",
 		"OLLAMA_CONTEXT_SIZE",
@@ -459,6 +460,7 @@ func TestLoadContextConfig(t *testing.T) {
 		defer os.Setenv(k, old[k])
 	}
 
+	os.Setenv("JOBS_MAX_STORED", "250")
 	os.Setenv("HEAVY_CONTEXT_SIZE", "32768")
 	os.Setenv("LITELLM_CONTEXT_SIZE", "16384")
 	os.Setenv("OLLAMA_CONTEXT_SIZE", "131072")
@@ -466,7 +468,8 @@ func TestLoadContextConfig(t *testing.T) {
 
 	cfg := Load()
 
-	if cfg.HeavyContextSize != 32768 ||
+	if cfg.JobsMaxStored != 250 ||
+		cfg.HeavyContextSize != 32768 ||
 		cfg.LiteLLMContextSize != 16384 ||
 		cfg.OllamaContextSize != 131072 ||
 		cfg.UIWorkerMetricsURL != "http://worker:18081/metrics" {

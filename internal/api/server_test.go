@@ -39,7 +39,7 @@ func newTestServer(t *testing.T) (*Server, *kafka.FakeProducer, *kafka.FakeReade
 	}
 	reg := prometheus.NewRegistry()
 	metrics := observability.NewMetrics(reg)
-	jm := jobs.NewManager(jobs.NewMemoryStore())
+	jm := jobs.NewManager(jobs.NewMemoryStore(0))
 	dispatch := streaming.NewDispatcher(1024)
 	rt := router.New(cfg)
 	srv := NewServer(cfg, prod, topics, rt, jm, dispatch, reader, metrics, testLogger(), nil)
@@ -446,7 +446,7 @@ func TestAuthEnforced(t *testing.T) {
 	topics := kafka.Topics{Requests: "r", Events: "e", Completed: "c", Failed: "f", DLQ: "d"}
 	reg := prometheus.NewRegistry()
 	metrics := observability.NewMetrics(reg)
-	jm := jobs.NewManager(jobs.NewMemoryStore())
+	jm := jobs.NewManager(jobs.NewMemoryStore(0))
 	dispatch := streaming.NewDispatcher(1024)
 	rt := router.New(cfg)
 	srv := NewServer(cfg, prod, topics, rt, jm, dispatch, reader, metrics, testLogger(), nil)
@@ -475,7 +475,7 @@ func TestAuthPublicEndpoints(t *testing.T) {
 	topics := kafka.Topics{Requests: "r", Events: "e", Completed: "c", Failed: "f", DLQ: "d"}
 	reg := prometheus.NewRegistry()
 	metrics := observability.NewMetrics(reg)
-	jm := jobs.NewManager(jobs.NewMemoryStore())
+	jm := jobs.NewManager(jobs.NewMemoryStore(0))
 	dispatch := streaming.NewDispatcher(1024)
 	rt := router.New(cfg)
 	srv := NewServer(cfg, prod, topics, rt, jm, dispatch, reader, metrics, testLogger(), nil)
@@ -509,7 +509,7 @@ func TestAuthProtectsMetrics(t *testing.T) {
 				Failed: "f", DLQ: "d",
 			},
 			router.New(cfg),
-			jobs.NewManager(jobs.NewMemoryStore()),
+			jobs.NewManager(jobs.NewMemoryStore(0)),
 			streaming.NewDispatcher(1024),
 			kafka.NewFakeReader(),
 			observability.NewMetrics(prometheus.NewRegistry()),
@@ -1081,7 +1081,7 @@ func TestAuthExtraUISession(t *testing.T) {
 	topics := kafka.Topics{Requests: "r", Events: "e", Completed: "c", Failed: "f", DLQ: "d"}
 	reg := prometheus.NewRegistry()
 	metrics := observability.NewMetrics(reg)
-	jm := jobs.NewManager(jobs.NewMemoryStore())
+	jm := jobs.NewManager(jobs.NewMemoryStore(0))
 	dispatch := streaming.NewDispatcher(1024)
 	rt := router.New(cfg)
 	srv := NewServer(cfg, prod, topics, rt, jm, dispatch, reader, metrics, testLogger(), nil)
@@ -1134,7 +1134,7 @@ func TestModelsProviderContext(t *testing.T) {
 	topics := kafka.Topics{Requests: "r", Events: "e", Completed: "c", Failed: "f", DLQ: "d"}
 	reg := prometheus.NewRegistry()
 	metrics := observability.NewMetrics(reg)
-	jm := jobs.NewManager(jobs.NewMemoryStore())
+	jm := jobs.NewManager(jobs.NewMemoryStore(0))
 	dispatch := streaming.NewDispatcher(1024)
 	rt := router.New(cfg)
 	srv := NewServer(cfg, prod, topics, rt, jm, dispatch, reader, metrics, testLogger(), nil)

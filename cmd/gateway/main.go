@@ -89,7 +89,7 @@ func main() {
 		}
 	}
 
-	jm := jobs.NewManager(jobs.NewMemoryStore())
+	jm := jobs.NewManager(jobs.NewMemoryStore(cfg.JobsMaxStored))
 	dispatch := streaming.NewDispatcher(cfg.BufferSize)
 	replay := kafka.NewReplayReader(cfg.KafkaBrokers, cfg.KafkaEventsTopic)
 	replay.SetRewrite(cfg.KafkaAddressRewrite)
@@ -111,9 +111,14 @@ func main() {
 	handler := selectHandler(srv, uiSrv)
 
 	httpServer := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           handler,
+		Addr:    cfg.HTTPAddr,
+		Handler: handler,
+		// ReadHeaderTimeout — защита от slowloris; IdleTimeout —
+		// переиспользование/рециклинг idle keep-alive
+		// соединений (audit утечек, AUD-37). WriteTimeout не
+		// ставим: SSE-стримы живут долго.
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       90 * time.Second,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

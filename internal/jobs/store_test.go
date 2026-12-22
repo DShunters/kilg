@@ -8,7 +8,7 @@ import (
 )
 
 func TestMemoryStoreCreateErrExists(t *testing.T) {
-	s := NewMemoryStore()
+	s := NewMemoryStore(0)
 	if err := s.Create(&Job{ID: "a"}); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -19,7 +19,7 @@ func TestMemoryStoreCreateErrExists(t *testing.T) {
 }
 
 func TestMemoryStoreGetReturnsCopy(t *testing.T) {
-	s := NewMemoryStore()
+	s := NewMemoryStore(0)
 	_ = s.Create(&Job{ID: "a", Status: "queued"})
 
 	cp, ok := s.Get("a")
@@ -35,7 +35,7 @@ func TestMemoryStoreGetReturnsCopy(t *testing.T) {
 }
 
 func TestMemoryStoreListAndForget(t *testing.T) {
-	s := NewMemoryStore()
+	s := NewMemoryStore(0)
 	_ = s.Create(&Job{ID: "a"})
 	_ = s.Create(&Job{ID: "b"})
 
@@ -55,7 +55,7 @@ func TestMemoryStoreListAndForget(t *testing.T) {
 }
 
 func TestManagerApplyFailedTerminal(t *testing.T) {
-	m := NewManager(NewMemoryStore())
+	m := NewManager(NewMemoryStore(0))
 	m.Ensure("REQF", "heavy", "m")
 
 	payload := protocol.FailedPayload{
@@ -81,7 +81,7 @@ func TestManagerApplyFailedTerminal(t *testing.T) {
 }
 
 func TestManagerApplyCancelledTerminal(t *testing.T) {
-	m := NewManager(NewMemoryStore())
+	m := NewManager(NewMemoryStore(0))
 	m.Ensure("REQC", "heavy", "m")
 
 	ev, _ := protocol.NewEvent("REQC", 1, protocol.TypeCancelled,
@@ -96,7 +96,7 @@ func TestManagerApplyCancelledTerminal(t *testing.T) {
 }
 
 func TestManagerApplyUnknownJobIsNoop(t *testing.T) {
-	m := NewManager(NewMemoryStore())
+	m := NewManager(NewMemoryStore(0))
 
 	ev, _ := protocol.NewEvent("NOPE", 1, protocol.TypeStarted,
 		map[string]string{})
@@ -109,7 +109,7 @@ func TestManagerApplyUnknownJobIsNoop(t *testing.T) {
 }
 
 func TestManagerEnsureIsIdempotent(t *testing.T) {
-	m := NewManager(NewMemoryStore())
+	m := NewManager(NewMemoryStore(0))
 	m.Ensure("REQE", "heavy", "m1")
 
 	// Second call must keep the original provider/model.
@@ -128,7 +128,7 @@ func TestManagerEnsureIsIdempotent(t *testing.T) {
 }
 
 func TestManagerApplyCountsEvents(t *testing.T) {
-	m := NewManager(NewMemoryStore())
+	m := NewManager(NewMemoryStore(0))
 	m.Ensure("REQN", "heavy", "m")
 
 	m.Apply(mustEvent("REQN", 0, protocol.TypeQueued))
@@ -137,5 +137,88 @@ func TestManagerApplyCountsEvents(t *testing.T) {
 	j, _ := m.Store().Get("REQN")
 	if j.Events != 2 {
 		t.Errorf("events = %d, want 2", j.Events)
+	}
+}
+
+// TestMemoryStoreEviction — AUD-37 audit: bounded store.
+// При превышении лимита вытесняются старейшие терминальные
+// задачи; queued/running сохраняются всегда.
+func TestMemoryStoreEviction(t *testing.T) {
+	s := NewMemoryStore(5)
+
+	createJobs(t, s, 3, "active-", []string{
+		protocol.StatusQueued, protocol.StatusQueued, protocol.StatusRunning,
+	})
+	createJobs(t, s, 10, "done-", nil) // completed/failed mix
+
+	list := s.List()
+	if len(list) > 5 {
+		t.Fatalf("len = %d, want <= 5", len(list))
+	}
+
+	byID := map[string]bool{}
+	for _, j := range list {
+		byID[j.ID] = true
+	}
+
+	assertJobsPresent(t, byID, []string{"active-a", "active-b", "active-c"}, true)
+	assertJobsPresent(t, byID, []string{"done-a", "done-b"}, false)
+}
+
+// createJobs — helper создания задач (cyclop).
+func createJobs(
+	t *testing.T,
+	s *MemoryStore,
+	n int,
+	prefix string,
+	statuses []string,
+) {
+	t.Helper()
+
+	for i := 0; i < n; i++ {
+		id := prefix + string(rune('a'+i))
+		var status string
+
+		switch {
+		case statuses != nil:
+			status = statuses[i]
+		case i%3 == 2:
+			status = protocol.StatusFailed
+		default:
+			status = protocol.StatusCompleted
+		}
+
+		if err := s.Create(&Job{ID: id, Status: status}); err != nil {
+			t.Fatalf("Create %s: %v", id, err)
+		}
+	}
+}
+
+// assertJobsPresent — helper проверки наличия задач.
+func assertJobsPresent(
+	t *testing.T,
+	byID map[string]bool,
+	ids []string,
+	wantPresent bool,
+) {
+	t.Helper()
+
+	for _, id := range ids {
+		if byID[id] != wantPresent {
+			t.Errorf("job %q present = %v, want %v", id, byID[id], wantPresent)
+		}
+	}
+}
+
+// TestMemoryStoreUnlimited — maxJobs=0: без лимита (BC).
+func TestMemoryStoreUnlimited(t *testing.T) {
+	s := NewMemoryStore(0)
+	for i := 0; i < 50; i++ {
+		if err := s.Create(&Job{ID: string(rune('A' + i)), Status: "completed"}); err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+	}
+	if got := len(s.List()); got != 50 {
+		t.Fatalf("len = %d, want 50 (unlimited)", got)
 	}
 }
