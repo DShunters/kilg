@@ -412,3 +412,29 @@ func TestBuildOllamaPromptImageParts(t *testing.T) {
 		t.Errorf("text part lost: %q", prompt)
 	}
 }
+
+// TestClientIdentity — AUD-38 Phase 9: Name/Model/Capabilities
+// ollama-клиента (покрытие тривиальных методов провайдера).
+func TestClientIdentity(t *testing.T) {
+	oc := New(config.Config{
+		OllamaURL:   "http://ollama.llm.net:11434",
+		OllamaModel: "qwen3",
+	})
+
+	if oc.Name() != "ollama" {
+		t.Errorf("name = %q", oc.Name())
+	}
+	if oc.Model() != "qwen3" {
+		t.Errorf("model = %q", oc.Model())
+	}
+
+	caps := oc.Capabilities()
+
+	if !caps.ChatCompletions || !caps.Streaming ||
+		!caps.Vision || !caps.Embeddings {
+		t.Errorf("caps = %+v", caps)
+	}
+	if caps.ToolCalling || caps.DeveloperRole || caps.Video {
+		t.Errorf("caps should NOT declare tools/developer/video: %+v", caps)
+	}
+}

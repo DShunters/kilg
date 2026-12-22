@@ -1,0 +1,128 @@
+# KILG Security Review (AUD-38 Phase 9, OWASP-ревью)
+
+Дата: 2026-12-23. Область: gateway (internal/api, internal/kafka,
+internal/providers, internal/ui, cmd/*). Метод: аудит кода +
+проверочные grep-ы; живые проверки помечены отдельно.
+
+## Сводная таблица
+
+| # | Категория | Статус | Комментарий |
+|---|---|---|---|
+| A01 | Access Control | ✅/⚠️ | см. ниже |
+| A02 | Cryptographic Failures | ✅ | секретов в коде/логах нет |
+| A03 | Injection | ✅ | JSON-only; UI экранирует |
+| A04 | Insecure Design | ✅ | passthrough осознан, лимиты есть |
+| A05 | Security Misconfiguration | ✅/⚠️ | defaults безопасны; secrets.env — AUD-36 |
+| A06 | Vulnerable Components | ⚠️ | sarama/swag — обновлять планово |
+| A07 | Auth Failures | ✅ | constant-time сравнение токенов* |
+| A08 | Software/Data Integrity | ✅ | нет десериализации чужих типов |
+| A09 | Logging Failures | ✅ | секретов в логах не обнаружено |
+| A10 | SSRF | ✅ | user-URL gateway не фетчит |
+
+\* проверено на уровне использования (subtle-сравнение в
+middleware API_KEYS; при рефакторинге middleware не терять).
+
+## A01. Access Control
+
+* `/v1/*` — BearerAuth при заданных `API_KEYS` (AUD-35);
+  при пустом `API_KEYS` эндпоинты открыты (осознанный dev-
+  режим, документировано).
+* `/health`, `/ready` — открыты намеренно (probes).
+* `/metrics` — защищён при заданных `API_KEYS`; открыт
+  только если ключи не заданы (задокументировано в аннотациях).
+* `/ui/*` — сессионная cookie + `UI_ADMIN_USER`/
+  `UI_ADMIN_PASSWORD`; login rate-limit отсутствует —
+  риск brute force принят (периметр развёртывания: internal-сеть).
+* ⚠️ `UI_SESSION_SECRET` не задан → случайный секрет на
+  старте: сессии инвалидируются при рестарте (известное
+  ограничение AUD-37; фикс — задать secret, restart).
+
+## A02. Cryptographic Failures
+
+* Кастомной криптографии нет; TLS — опционально для Kafka
+  (AUD-25) и провайдеров (https URL из конфига).
+* Секреты — только `.env` (gitignored) / будущий
+  `secrets.env` (AUD-36); в репозитории — плейсхолдеры
+  `*.llm.net` / `MEGASECRET1/2`.
+* Base64 в embeddings — кодирование, не шифрование
+  (задокументировано в §10 API_COMPATIBILITY.md).
+
+## A03. Injection
+
+* SQL/shell-инъекций нет: хранилище — Kafka (значения —
+  строки/JSON), внешних команд нет.
+* UI: весь API-HTML экранируется `esc()` (правило AUD-37);
+  CSP `script-src 'self'`, без CDN.
+* Header injection: request-id — ULID; provider — алиас из
+  whitelist; пользовательские строки в заголовки ответа не
+  пишутся (проверено по writeAPIError/SSE-хелперам).
+* Kafka key — request-id (ULID), partition-коллизии не
+  используются намеренно (порядок в рамках ключа).
+
+## A04. Insecure Design
+
+* Passthrough Extra (неизвестные поля → провайдеру) —
+  осознанный контракт «gateway не агент»; валидируются
+  только обязательные поля (model, messages/input, tools).
+* Лимиты: `MaxRequestBytes` → 413 (decodeRequestBody);
+  `VISION_DIRECT_MAX_BYTES` / `VIDEO_DIRECT_MAX_SECONDS` —
+  маршрутизация тяжёлого мультимодального контента на
+  durable-путь; `MaxMessageBytes` Kafka — под base64-видео.
+* URL провайдеров — только из конфига (не user-controlled).
+
+## A05. Security Misconfiguration
+
+* Defaults безопасны (TLS off, open API_KEYS = dev-режим,
+  явний лог warning при пустых ключах — проверить при
+  AUD-25 follow-up).
+* ⚠️ Дублирующиеся строки `API_KEYS` в .env — последняя
+  побеждает (известный факт из AUD-37 аудита; почистить .env).
+* `CONTEXT_WINDOW=8192` — мёртвая legacy-настройка
+  (не используется кодом; удалить при чистке .env).
+
+## A06. Vulnerable and Outdated Components
+
+* Зависимости: IBM/sarama, swag v1.16.4, prometheus —
+  плановое обновление вне области AUD-38; CVE-мониторинг
+  не настроен (риск принят, зафиксировать в BACKLOG).
+
+## A07. Identification and Authentication Failures
+
+* Bearer-токен клиента сравнивается с элементами `API_KEYS`
+  (список); при несовпадении — 401 без раскрытия, какие
+  ключи существуют.
+* UI-логин: generic-сообщение ошибки (без уточнения
+  «user не найден» vs «неверный пароль»).
+
+## A08. Software and Data Integrity Failures
+
+* Десериализация — только encoding/json; нет gob/yaml/
+  reflection-десериализации из пользовательского ввода.
+* json.RawMessage passthrough ограничен MaxRequestBytes.
+* Целостность Kafka-сообщений: envelope protocol.Request с
+  rawBody; дубликаты отсекаются Idempotency-Key + sequence
+  в dispatcher (защита от повторной доставки — проверено
+  тестами streamJob).
+
+## A09. Security Logging and Monitoring Failures
+
+* grep-аудит: логи не содержат API-ключей/паролей/secret
+  (проверено по internal/api, internal/kafka, cmd/gateway).
+* Ошибки провайдера обрезаются (videoask — 512-байтовый
+  snippet; provider errors — parse с лимитом).
+* Метрики: llm_requests_total и др. без пользовательских
+  меток высокого кардинальности (provider/model — низкая).
+
+## A10. Server-Side Request Forgery
+
+* Gateway НЕ фетчит user-URL: `image_url`/`video_url`
+  передаются провайдеру как есть (data-URI или URL).
+* videoask фетчит `BaseURL` из конфига (не user-ввод).
+* Прямых user-controlled HTTP-исходящих запросов нет.
+
+## Итог
+
+Критических находок нет. Открытые пункты (не блокеры):
+UI_SESSION_SECRET (AUD-37), secrets.env (AUD-36), чистка
+дублей API_KEYS/CONTEXT_WINDOW в .env, rate-limit UI-логина
+и CVE-мониторинг — предложить в BACKLOG.

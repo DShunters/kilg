@@ -192,8 +192,14 @@ func validateResponseItem(
 	item *responseInputItem,
 	i int,
 ) *ErrorBody {
+	// Шорткат OpenAI SDK: элемент без type, но с валидной
+	// ролью — это message.
+	if item.Type == "" && validRoles[item.Role] {
+		item.Type = respTypeMessage
+	}
+
 	switch item.Type {
-	case "message":
+	case respTypeMessage:
 		if !validRoles[item.Role] {
 			return NewErrorBody(
 				fmt.Sprintf(
@@ -329,8 +335,13 @@ func (r *ResponsesRequest) convertInput() (
 func convertResponseItem(
 	item responseInputItem,
 ) ([]ChatMessage, error) {
+	// Шорткат SDK (см. validateResponseItem).
+	if item.Type == "" && validRoles[item.Role] {
+		item.Type = respTypeMessage
+	}
+
 	switch item.Type {
-	case "message":
+	case respTypeMessage:
 		return convertMessageItem(item)
 	case "function_call":
 		return convertFunctionCallItem(item)
@@ -441,6 +452,9 @@ func extractItemText(
 
 	return result, nil
 }
+
+// respTypeMessage — тип input-элемента message.
+const respTypeMessage = "message"
 
 // Имена параметров ошибок валидации Responses API.
 const (
