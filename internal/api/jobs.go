@@ -12,6 +12,13 @@ import (
 
 // jobInfo converts a job to its API representation.
 func jobInfo(j *jobs.Job) protocol.JobInfo {
+	// CompletedAt: zero-время не форматируем (omitempty —
+	// поля не будет в JSON для незавершённых задач).
+	completedAt := ""
+	if !j.CompletedAt.IsZero() {
+		completedAt = j.CompletedAt.UTC().Format("2006-01-02T15:04:05Z")
+	}
+
 	return protocol.JobInfo{
 		ID:           j.ID,
 		Object:       "chat.completion.job",
@@ -21,6 +28,7 @@ func jobInfo(j *jobs.Job) protocol.JobInfo {
 		Sequence:     j.Sequence,
 		CreatedAt:    j.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 		UpdatedAt:    j.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+		CompletedAt:  completedAt,
 		FinishReason: j.FinishReason,
 		Error:        j.Error,
 		Content:      j.Content,

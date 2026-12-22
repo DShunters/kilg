@@ -953,6 +953,20 @@ func TestJobInfoConversion(t *testing.T) {
 	if info.Sequence != 42 {
 		t.Errorf("Sequence = %d", info.Sequence)
 	}
+
+	// AUD-37: CompletedAt для терминальной задачи.
+	if info.CompletedAt == "" {
+		t.Error("CompletedAt empty for completed job")
+	}
+
+	// Незавершённая задача — CompletedAt не форматируется
+	// (zero-time → omitempty).
+	pending := *job
+	pending.Status = protocol.StatusRunning
+	pending.CompletedAt = time.Time{}
+	if got := jobInfo(&pending); got.CompletedAt != "" {
+		t.Errorf("CompletedAt = %q, want empty for running job", got.CompletedAt)
+	}
 }
 
 func TestWriteEventTypes(t *testing.T) {

@@ -278,14 +278,17 @@ type ModelsList struct {
 
 // JobInfo is the async job status response.
 type JobInfo struct {
-	ID           string `json:"id"`
-	Object       string `json:"object"`
-	Status       string `json:"status"`
-	Provider     string `json:"provider,omitempty"`
-	Model        string `json:"model,omitempty"`
-	Sequence     uint64 `json:"sequence"`
-	CreatedAt    string `json:"created_at,omitempty"`
-	UpdatedAt    string `json:"updated_at,omitempty"`
+	ID        string `json:"id"`
+	Object    string `json:"object"`
+	Status    string `json:"status"`
+	Provider  string `json:"provider,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Sequence  uint64 `json:"sequence"`
+	CreatedAt string `json:"created_at,omitempty"`
+	UpdatedAt string `json:"updated_at,omitempty"`
+	// CompletedAt — время терминального перехода (completed/
+	// failed/cancelled); пусто для queued/running.
+	CompletedAt  string `json:"completed_at,omitempty"`
 	FinishReason string `json:"finish_reason,omitempty"`
 	Error        string `json:"error,omitempty"`
 	// Итоговый результат (async mode): заполняется после completed.

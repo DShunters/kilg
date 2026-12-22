@@ -5,7 +5,7 @@
 // (DELETE /v1/jobs/{id} — 409, если уже терминален).
 // Пустой список — честное «Нет задач» (не фиктивный ноль).
 import { get, del, ApiError } from "../api.js";
-import { esc, fmtAgo, fmtNum } from "../dom.js";
+import { esc, fmtAgo, fmtDur, fmtNum } from "../dom.js";
 const STATUSES = [
     "queued",
     "running",
@@ -86,6 +86,25 @@ function kpiCard(label, value, sub, tone) {
 function label(s) {
     return STATUS_LABEL[s] ?? s;
 }
+/** Длительность задачи.
+ *  queued — «—» (ещё не началась); running — прошедшее время от
+ *  создания (обновляется refresh-циклом); terminal —
+ *  completed_at - created_at. */
+function durationCell(j) {
+    const created = Date.parse(j.created_at ?? "");
+    if (!Number.isFinite(created))
+        return "—";
+    if (j.status === "queued")
+        return "—";
+    if (j.status === "running") {
+        return (esc(fmtDur((Date.now() - created) / 1000)) +
+            ' <span class="muted small">идёт</span>');
+    }
+    const done = Date.parse(j.completed_at ?? "");
+    if (!Number.isFinite(done))
+        return "—";
+    return esc(fmtDur((done - created) / 1000));
+}
 /** Таблица задач. */
 function renderTable(jobs) {
     const card = document.getElementById("jobsCard");
@@ -105,6 +124,8 @@ function renderTable(jobs) {
         "<td>" + esc(j.provider ?? "—") + "</td>" +
         '<td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(j.model ?? "") + '">' + esc(j.model ?? "—") + "</td>" +
         "<td>" + esc(fmtAgo(j.created_at)) + "</td>" +
+        "<td>" + durationCell(j) + "</td>" +
+        "<td>" + esc(fmtAgo(j.completed_at)) + "</td>" +
         "<td>" + esc(j.finish_reason ?? j.error ?? "—") + "</td>" +
         "<td>" +
         (j.status === "queued" || j.status === "running"
@@ -119,7 +140,8 @@ function renderTable(jobs) {
             new Date().toLocaleTimeString("ru-RU") + "</span></div>" +
             '<table class="data"><thead><tr>' +
             "<th>ID</th><th>Статус</th><th>Провайдер</th><th>Модель</th>" +
-            "<th>Создана</th><th>Итог</th><th></th>" +
+            "<th>Создана</th><th>Длительность</th><th>Завершена</th>" +
+            "<th>Итог</th><th></th>" +
             "</tr></thead><tbody>" + rows + "</tbody></table>";
     // Обработчики отмены.
     card.querySelectorAll("[data-cancel]").forEach((btn) => {

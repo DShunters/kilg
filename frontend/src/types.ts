@@ -20,6 +20,7 @@ export interface JobInfo {
   sequence: number;
   created_at?: string;
   updated_at?: string;
+  completed_at?: string;
   finish_reason?: string;
   error?: string;
   content?: string;
