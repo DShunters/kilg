@@ -33,9 +33,14 @@ type SwaggerChatRequest struct {
 // ChatMessage is an OpenAI-compatible chat message. Extra provider-specific
 // fields are preserved via Extra.
 type ChatMessage struct {
-	Role             string                     `json:"role"`
-	Content          json.RawMessage            `json:"content,omitempty"`
-	Name             string                     `json:"name,omitempty"`
+	Role    string          `json:"role"`
+	Content json.RawMessage `json:"content,omitempty"`
+	Name    string          `json:"name,omitempty"`
+	// ToolCallID обязателен для tool-сообщений (результат
+	// выполнения тулзы хarness'ом) — AUD-38.
+	ToolCallID string `json:"tool_call_id,omitempty"`
+	// Refusal — отказ модели при response_format (OpenAI).
+	Refusal          *string                    `json:"refusal,omitempty"`
 	ReasoningContent string                     `json:"reasoning_content,omitempty"`
 	ToolCalls        []ToolCall                 `json:"tool_calls,omitempty"`
 	Extra            map[string]json.RawMessage `json:"-"`
@@ -56,7 +61,7 @@ func (m *ChatMessage) UnmarshalJSON(b []byte) error {
 	m.Extra = map[string]json.RawMessage{}
 	for k, v := range fields {
 		switch k {
-		case "role", "content", "name":
+		case "role", "content", "name", "tool_call_id", "refusal":
 		default:
 			m.Extra[k] = v
 		}
@@ -90,19 +95,39 @@ func (m ChatMessage) MarshalJSON() ([]byte, error) {
 // Unknown top-level fields are preserved in Extra so provider-specific
 // parameters are not lost when forwarding to upstream providers.
 type ChatRequest struct {
-	Model               string                     `json:"model"`
-	Messages            []ChatMessage              `json:"messages"`
-	Stream              bool                       `json:"stream,omitempty"`
-	Temperature         *float64                   `json:"temperature,omitempty"`
-	TopP                *float64                   `json:"top_p,omitempty"`
-	MaxTokens           *int                       `json:"max_tokens,omitempty"`
-	MaxCompletionTokens *int                       `json:"max_completion_tokens,omitempty"`
-	Stop                json.RawMessage            `json:"stop,omitempty"`
-	PresencePenalty     *float64                   `json:"presence_penalty,omitempty"`
-	FrequencyPenalty    *float64                   `json:"frequency_penalty,omitempty"`
-	ResponseFormat      json.RawMessage            `json:"response_format,omitempty"`
-	StreamOptions       json.RawMessage            `json:"stream_options,omitempty"`
-	Extra               map[string]json.RawMessage `json:"-"`
+	Model               string          `json:"model"`
+	Messages            []ChatMessage   `json:"messages"`
+	Stream              bool            `json:"stream,omitempty"`
+	Temperature         *float64        `json:"temperature,omitempty"`
+	TopP                *float64        `json:"top_p,omitempty"`
+	MaxTokens           *int            `json:"max_tokens,omitempty"`
+	MaxCompletionTokens *int            `json:"max_completion_tokens,omitempty"`
+	Stop                json.RawMessage `json:"stop,omitempty"`
+	PresencePenalty     *float64        `json:"presence_penalty,omitempty"`
+	FrequencyPenalty    *float64        `json:"frequency_penalty,omitempty"`
+	ResponseFormat      json.RawMessage `json:"response_format,omitempty"`
+	StreamOptions       json.RawMessage `json:"stream_options,omitempty"`
+
+	// AUD-38: поля OpenAI Chat Completions, ранее шедшие только
+	// passthrough-ом через Extra. Типизация даёт валидацию и
+	// KILG-обработку; passthrough в провайдера не изменён
+	// (providers.ChatRequest.Extra — исходный JSON).
+	N         *int               `json:"n,omitempty"`
+	LogitBias map[string]float64 `json:"logit_bias,omitempty"`
+	User      string             `json:"user,omitempty"`
+	Seed      *int64             `json:"seed,omitempty"`
+	Tools     []ToolDefinition   `json:"tools,omitempty"`
+	// ToolChoice — строка ("none"|"auto"|"required") либо объект
+	// {"type":"function","function":{"name":...}}; RawMessage
+	// сохраняет точный вид для passthrough.
+	ToolChoice        json.RawMessage            `json:"tool_choice,omitempty"`
+	ParallelToolCalls *bool                      `json:"parallel_tool_calls,omitempty"`
+	ReasoningEffort   string                     `json:"reasoning_effort,omitempty"`
+	Metadata          map[string]string          `json:"metadata,omitempty"`
+	ServiceTier       string                     `json:"service_tier,omitempty"`
+	Modalities        []string                   `json:"modalities,omitempty"`
+	Audio             *AudioOptions              `json:"audio,omitempty"`
+	Extra             map[string]json.RawMessage `json:"-"`
 }
 
 // UnmarshalJSON preserves unknown fields.
@@ -123,7 +148,10 @@ func (r *ChatRequest) UnmarshalJSON(b []byte) error {
 		case "model", "messages", "stream", "temperature", "top_p",
 			"max_tokens", "max_completion_tokens", "stop",
 			"presence_penalty", "frequency_penalty", "response_format",
-			"stream_options":
+			"stream_options", "n", "logit_bias", "user", "seed",
+			"tools", "tool_choice", "parallel_tool_calls",
+			"reasoning_effort", "metadata", "service_tier",
+			"modalities", "audio":
 		default:
 			r.Extra[k] = v
 		}
@@ -185,6 +213,34 @@ type ToolCall struct {
 type ToolFunction struct {
 	Name      string `json:"name,omitempty"`
 	Arguments string `json:"arguments,omitempty"`
+}
+
+// ToolDefinition — описание тулзы в tools[] запроса (AUD-38).
+// KILG не исполняет тулзы: определения только валидируются и
+// передаются провайдеру как есть.
+type ToolDefinition struct {
+	Type     string                 `json:"type"`
+	Function ToolDefinitionFunction `json:"function"`
+}
+
+// ToolDefinitionFunction — function-схема тулзы (JSON Schema
+// в Parameters сохраняется как есть).
+type ToolDefinitionFunction struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description,omitempty"`
+	Parameters  json.RawMessage `json:"parameters,omitempty"`
+	Strict      *bool           `json:"strict,omitempty"`
+}
+
+// AudioOptions — audio-настройки запроса (OpenAI audio modality).
+type AudioOptions struct {
+	Voice  string               `json:"voice,omitempty"`
+	Format *AudioResponseFormat `json:"format,omitempty"`
+}
+
+// AudioResponseFormat — формат аудио в ответе.
+type AudioResponseFormat struct {
+	Format string `json:"format,omitempty"`
 }
 
 // MergeToolCallDeltas merges streaming tool call deltas into dst by
