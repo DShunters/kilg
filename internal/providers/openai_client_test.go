@@ -34,7 +34,7 @@ func newTestClient(
 }
 
 func TestBuildBodyNil(t *testing.T) {
-	if _, err := buildBody(nil); err == nil {
+	if _, err := buildBody(nil, Capabilities{}); err == nil {
 		t.Fatal("expected error for nil request")
 	}
 }
@@ -52,7 +52,7 @@ func TestBuildBodyPreservesExtra(t *testing.T) {
 		}`),
 	}
 
-	body, err := buildBody(req)
+	body, err := buildBody(req, Capabilities{})
 	if err != nil {
 		t.Fatalf("buildBody: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestBuildBodyFallbackWithoutExtra(t *testing.T) {
 		},
 	}
 
-	body, err := buildBody(req)
+	body, err := buildBody(req, Capabilities{})
 	if err != nil {
 		t.Fatalf("buildBody: %v", err)
 	}
@@ -132,7 +132,7 @@ func TestBuildNonStreamingBodyForcesStreamFalse(t *testing.T) {
 		Extra:  []byte(`{"model":"m","stream":true,"temperature":0.5}`),
 	}
 
-	body, err := buildNonStreamingBody(req)
+	body, err := buildNonStreamingBody(req, Capabilities{})
 	if err != nil {
 		t.Fatalf("buildNonStreamingBody: %v", err)
 	}

@@ -97,6 +97,30 @@ func (c *Client) Model() string {
 	return c.cfg.OllamaModel
 }
 
+// Capabilities объявляет возможности провайдера (AUD-38).
+//
+// Честные ограничения prompt-режима (/api/generate +
+// текстовый prompt): tools/tool_choice не передаются модели,
+// роль developer маппится в system, OpenAI-параметры
+// (temperature и т.п.) не транслируются в options.
+func (c *Client) Capabilities() providers.Capabilities {
+	return providers.Capabilities{
+		ChatCompletions: true,
+		Streaming:       true,
+		ToolCalling:     false,
+		Reasoning:       false,
+		DeveloperRole:   false,
+		Vision:          true, // AUD-30: best-effort
+		Video:           false,
+		Audio:           false,
+		JSONMode:        false,
+		Embeddings:      true,
+		// usage эмитится из done-события (PromptEvalCount/
+		// EvalCount) в финальном чанке.
+		UsageInStreaming: true,
+	}
+}
+
 // Complete implements providers.Provider.
 func (c *Client) Complete(
 	ctx context.Context,
@@ -240,9 +264,11 @@ func (c *Client) completeStreaming(
 					}
 				}
 
-				finishReason := native.DoneReason
+				finishReason := providers.NormalizeFinishReason(
+					native.DoneReason,
+				)
 				if finishReason == "" {
-					finishReason = "stop"
+					finishReason = providers.FinishStop
 				}
 
 				events <- providers.ProviderEvent{
@@ -366,9 +392,11 @@ func (c *Client) completeNonStreaming(
 		return eventErr
 	}
 
-	finishReason := native.DoneReason
+	finishReason := providers.NormalizeFinishReason(
+		native.DoneReason,
+	)
 	if finishReason == "" {
-		finishReason = "stop"
+		finishReason = providers.FinishStop
 	}
 
 	completion := map[string]any{
@@ -561,7 +589,9 @@ func buildOllamaPrompt(messages []providers.Message) string {
 
 	for _, message := range messages {
 		switch strings.ToLower(message.Role) {
-		case "system":
+		case "system", "developer":
+			// AUD-38: явный маппинг developer → system
+			// (ollama native не знает роль developer).
 			builder.WriteString("System: ")
 		case "assistant":
 			builder.WriteString("Assistant: ")

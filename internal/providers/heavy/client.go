@@ -45,9 +45,32 @@ func New(cfg config.Config) *Client {
 
 				// Максимальное время одной генерации.
 				GenerationTimeout: cfg.HeavyTimeout,
+
+				// AUD-38: heavy — OpenAI-совместимый
+				// бэкенд (контракт deep.llm.net): роли
+				// OpenAI включая developer; tools/JSON mode —
+				// passthrough; vision/video подтверждены
+				// (AUD-29/31), reasoning — AUD-34.
+				Capabilities: providers.Capabilities{
+					ChatCompletions:   true,
+					Streaming:         true,
+					ToolCalling:       true,
+					ParallelToolCalls: true,
+					Reasoning:         true,
+					DeveloperRole:     true,
+					Vision:            true,
+					Video:             true,
+					JSONMode:          true,
+					UsageInStreaming:  true,
+				},
 			},
 		),
 	}
+}
+
+// Capabilities объявляет возможности провайдера (AUD-38).
+func (c *Client) Capabilities() providers.Capabilities {
+	return c.inner.Capabilities()
 }
 
 // Name implements providers.Provider.

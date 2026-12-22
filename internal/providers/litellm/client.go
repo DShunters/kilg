@@ -42,9 +42,32 @@ func New(cfg config.Config) *Client {
 
 				// Общий timeout всей генерации.
 				GenerationTimeout: cfg.LiteLLMTimeout,
+
+				// AUD-38: LiteLLM — OpenAI-совместимый прокси:
+				// capabilities зависят от целевой модели за
+				// прокси; декларируем базовый OpenAI-набор
+				// (vision/video/reasoning подтверждены
+				// AUD-29/31/34 для llama.cpp targets).
+				Capabilities: providers.Capabilities{
+					ChatCompletions:   true,
+					Streaming:         true,
+					ToolCalling:       true,
+					ParallelToolCalls: true,
+					Reasoning:         true,
+					DeveloperRole:     true,
+					Vision:            true,
+					Video:             true,
+					JSONMode:          true,
+					UsageInStreaming:  true,
+				},
 			},
 		),
 	}
+}
+
+// Capabilities объявляет возможности провайдера (AUD-38).
+func (c *Client) Capabilities() providers.Capabilities {
+	return c.inner.Capabilities()
 }
 
 // Name implements providers.Provider.

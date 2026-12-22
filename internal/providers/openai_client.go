@@ -34,6 +34,12 @@ type OpenAIConfig struct {
 
 	// GenerationTimeout bounds the whole generation.
 	GenerationTimeout time.Duration
+
+	// Capabilities объявляет возможности бэкенда (AUD-38):
+	// маппинги запроса (developer→system, приоритет
+	// max_completion_tokens) применяются по ним. Нулевая
+	// структура = консервативный дефолт.
+	Capabilities Capabilities
 }
 
 // OpenAIClient is a client for OpenAI-compatible endpoints.
@@ -53,6 +59,7 @@ type OpenAIConfig struct {
 type OpenAIClient struct {
 	cfg  OpenAIConfig
 	http *http.Client
+	caps Capabilities
 }
 
 // NewOpenAIClient creates an OpenAI-compatible client.
@@ -103,7 +110,8 @@ func NewOpenAIClient(cfg OpenAIConfig) *OpenAIClient {
 	}
 
 	return &OpenAIClient{
-		cfg: cfg,
+		cfg:  cfg,
+		caps: cfg.Capabilities,
 		http: &http.Client{
 			Transport: transport,
 
@@ -119,6 +127,12 @@ func NewOpenAIClient(cfg OpenAIConfig) *OpenAIClient {
 // Name implements Provider.
 func (c *OpenAIClient) Name() string {
 	return "openai"
+}
+
+// Capabilities возвращает объявленные возможности бэкенда
+// (AUD-38).
+func (c *OpenAIClient) Capabilities() Capabilities {
+	return c.caps
 }
 
 // Model implements Provider.
@@ -153,7 +167,10 @@ func (c *OpenAIClient) Model() string {
 //	Messages
 //	Stream
 //	Extra
-func buildBody(req *ChatRequest) ([]byte, error) {
+func buildBody(
+	req *ChatRequest,
+	caps Capabilities,
+) ([]byte, error) {
 	if req == nil {
 		return nil, errors.New("nil chat request")
 	}
@@ -175,6 +192,10 @@ func buildBody(req *ChatRequest) ([]byte, error) {
 
 			obj["model"] = model
 			obj["stream"] = stream
+
+			// AUD-38: capability-маппинги (developer→system,
+			// приоритет max_completion_tokens).
+			ApplyCapabilityMapping(obj, caps)
 
 			return json.Marshal(obj)
 		}
@@ -203,7 +224,10 @@ func buildBody(req *ChatRequest) ([]byte, error) {
 //
 // It is kept separately because CompleteSync is still used by the worker
 // for providers such as heavy.
-func buildNonStreamingBody(req *ChatRequest) ([]byte, error) {
+func buildNonStreamingBody(
+	req *ChatRequest,
+	caps Capabilities,
+) ([]byte, error) {
 	if req == nil {
 		return nil, errors.New("nil chat request")
 	}
@@ -224,6 +248,9 @@ func buildNonStreamingBody(req *ChatRequest) ([]byte, error) {
 
 			obj["model"] = model
 			obj["stream"] = stream
+
+			// AUD-38: capability-маппинги.
+			ApplyCapabilityMapping(obj, caps)
 
 			return json.Marshal(obj)
 		}
@@ -270,7 +297,7 @@ func (c *OpenAIClient) CompleteSync(
 	ctx context.Context,
 	req *ChatRequest,
 ) (*protocol.ChatResponse, error) {
-	body, err := buildNonStreamingBody(req)
+	body, err := buildNonStreamingBody(req, c.caps)
 	if err != nil {
 		return nil, fmt.Errorf(
 			"build provider request: %w",
@@ -379,7 +406,7 @@ func (c *OpenAIClient) Complete(
 		return err
 	}
 
-	body, err := buildBody(req)
+	body, err := buildBody(req, c.caps)
 	if err != nil {
 		err = fmt.Errorf(
 			"build provider request: %w",
@@ -591,11 +618,15 @@ func (c *OpenAIClient) completeNonStreaming(
 	}
 
 	// Emit final chunk.
-	finishReason := "stop"
+	finishReason := FinishStop
 
 	if choice.FinishReason != nil &&
 		*choice.FinishReason != "" {
-		finishReason = *choice.FinishReason
+		// AUD-38: нормализация провайдерных значений;
+		// неизвестные сохраняются как есть.
+		finishReason = NormalizeFinishReason(
+			*choice.FinishReason,
+		)
 	}
 
 	finishChunk := protocol.ChatChunk{
@@ -773,22 +804,79 @@ func (c *OpenAIClient) providerHTTPError(
 		io.LimitReader(resp.Body, 4096),
 	)
 
-	err := fmt.Errorf(
-		"provider status %d: %s",
-		resp.StatusCode,
-		strings.TrimSpace(string(msg)),
-	)
+	trimmed := strings.TrimSpace(string(msg))
+
+	// AUD-38: разбираем OpenAI-форму ошибки upstream
+	// {"error":{"message":...,"type":...,"code":...,"param":...}}.
+	pErr := parseProviderErrorBody(resp.StatusCode, trimmed)
+	pErr.RetryAfter = parseRetryAfter(resp.Header.Get("Retry-After"))
+
+	var err error = pErr
 
 	if resp.StatusCode >= 400 &&
 		resp.StatusCode < 500 {
-		return fmt.Errorf(
+		err = fmt.Errorf(
 			"%w: %v",
 			ErrNonRetryable,
-			err,
+			pErr,
 		)
 	}
 
 	return err
+}
+
+// parseProviderErrorBody строит ProviderError из тела ответа:
+// OpenAI-форма разбирается в ErrorBody; иначе message = текст
+// тела, type определяется статусом.
+func parseProviderErrorBody(
+	statusCode int,
+	body string,
+) *ProviderError {
+	var wrapper struct {
+		Error protocol.ErrorBody `json:"error"`
+	}
+
+	if err := json.Unmarshal([]byte(body), &wrapper); err == nil &&
+		wrapper.Error.Message != "" {
+		return &ProviderError{
+			StatusCode: statusCode,
+			Body:       wrapper.Error,
+		}
+	}
+
+	errType := protocol.ErrTypeUpstream
+	if statusCode >= 400 && statusCode < 500 {
+		errType = protocol.ErrTypeInvalidRequest
+	}
+
+	return &ProviderError{
+		StatusCode: statusCode,
+		Body:       *protocol.NewErrorBody(body, errType),
+	}
+}
+
+// parseRetryAfter парсит заголовок Retry-After (секунды или
+// HTTP-дата). Ошибочные/пустые значения → 0.
+func parseRetryAfter(value string) time.Duration {
+	if value == "" {
+		return 0
+	}
+
+	if secs, err := time.ParseDuration(value + "s"); err == nil {
+		if secs < 0 {
+			return 0
+		}
+
+		return secs
+	}
+
+	if t, err := http.ParseTime(value); err == nil {
+		if d := time.Until(t); d > 0 {
+			return d
+		}
+	}
+
+	return 0
 }
 
 // idleReset safely resets an idle timer.
