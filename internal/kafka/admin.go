@@ -72,7 +72,7 @@ func ClusterInfo(
 		// ненадёжен (проверяет только уже открытое соединение и
 		// не dial-ит). Open() — честный dial+handshake с
 		// брокером; Close() сразу — лишних соединений не копим.
-		connected := b.Open() == nil
+		connected := b.Open(cfg) == nil
 		_ = b.Close()
 
 		snap.Brokers = append(snap.Brokers, BrokerStatus{
