@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/kafka-llm-gateway/gateway/internal/jobs"
 	"github.com/kafka-llm-gateway/gateway/internal/protocol"
@@ -145,6 +146,9 @@ func (s *Server) handleCancelJob(w http.ResponseWriter, r *http.Request) {
 
 	s.jobs.Update(id, func(job *jobs.Job) {
 		job.Status = protocol.StatusCancelled
+		// Direct-задачи не получают Kafka-событие отмены —
+		// время терминального перехода фиксируем здесь.
+		stampCompleted(job)
 	})
 
 	// Publish cancellation event
@@ -167,6 +171,19 @@ func (s *Server) handleCancelJob(w http.ResponseWriter, r *http.Request) {
 		"object": "chat.completion.job",
 		"status": protocol.StatusCancelled,
 	})
+}
+
+// stampCompleted фиксирует время терминального перехода задачи
+// (completed/failed/cancelled).
+//
+// В Kafka-путье время проставляет ApplyLifecycle (timestamp
+// события); в direct-режиме (litellm/ollama) и при отмене
+// события нет — время ставится здесь. IsZero-страховка не даёт
+// перезаписать время событием, если оно уже проставлено.
+func stampCompleted(j *jobs.Job) {
+	if j.CompletedAt.IsZero() {
+		j.CompletedAt = time.Now().UTC()
+	}
 }
 
 // recoverJob rebuilds a job from the durable event log.

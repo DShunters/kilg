@@ -530,6 +530,7 @@ func (s *Server) completeDirectJSON(
 			func(j *jobs.Job) {
 				j.Status = protocol.StatusFailed
 				j.Error = err.Error()
+				stampCompleted(j)
 			},
 		)
 
@@ -547,6 +548,7 @@ func (s *Server) completeDirectJSON(
 		requestID,
 		func(j *jobs.Job) {
 			j.Status = protocol.StatusCompleted
+			stampCompleted(j)
 			j.Content = acc.content.String()
 			j.Reasoning = acc.reasoning.String()
 			j.ReasoningAvailable = acc.reasoning.Len() > 0

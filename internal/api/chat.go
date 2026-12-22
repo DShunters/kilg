@@ -861,6 +861,7 @@ func (s *Server) streamDirect(
 				requestID,
 				func(j *jobs.Job) {
 					j.Status = protocol.StatusCompleted
+					stampCompleted(j)
 				},
 			)
 
@@ -880,6 +881,7 @@ func (s *Server) streamDirect(
 				requestID,
 				func(j *jobs.Job) {
 					j.Status = protocol.StatusFailed
+					stampCompleted(j)
 					if ev.Err != nil {
 						j.Error = ev.Err.Error()
 					}

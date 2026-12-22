@@ -16,6 +16,7 @@ import (
 	"github.com/kafka-llm-gateway/gateway/internal/kafka"
 	"github.com/kafka-llm-gateway/gateway/internal/observability"
 	"github.com/kafka-llm-gateway/gateway/internal/protocol"
+	"github.com/kafka-llm-gateway/gateway/internal/providers"
 	"github.com/kafka-llm-gateway/gateway/internal/router"
 	"github.com/kafka-llm-gateway/gateway/internal/streaming"
 	"github.com/prometheus/client_golang/prometheus"
@@ -1192,5 +1193,100 @@ func TestModelsProviderContext(t *testing.T) {
 			t.Errorf("model %q: provider=%q ctx=%d, want %q/%d",
 				c.id, m.Provider, m.ContextLength, c.prov, c.ctxLen)
 		}
+	}
+}
+
+// TestDirectJobCompletedAt — AUD-37: direct-режим (litellm) —
+// completed_at должен проставляться (раньше был пуст: время
+// ставил только Kafka-путь через ApplyLifecycle, и UI показывал
+// «—» в столбцах длительности/завершения для litellm/ollama).
+func TestDirectJobCompletedAt(t *testing.T) {
+	cfg := config.Default()
+	cfg.APIKeys = nil
+
+	srv := NewServer(
+		cfg,
+		kafka.NewFakeProducer(),
+		kafka.Topics{
+			Requests: "r", Events: "e", Completed: "c",
+			Failed: "f", DLQ: "d",
+		},
+		router.New(cfg),
+		jobs.NewManager(jobs.NewMemoryStore(0)),
+		streaming.NewDispatcher(1024),
+		kafka.NewFakeReader(),
+		observability.NewMetrics(prometheus.NewRegistry()),
+		testLogger(),
+		map[string]providers.Provider{providerLitellm: leakProvider{}},
+	)
+
+	body := `{"model":"` + cfg.LiteLLMModel +
+		`","stream":false,"messages":[{"role":"user","content":"hi"}]}`
+
+	req := httptest.NewRequest(
+		http.MethodPost, "/v1/chat/completions", strings.NewReader(body),
+	)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	var resp struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	j, ok := srv.jobs.Store().Get(resp.ID)
+	if !ok {
+		t.Fatalf("job %s not found in store", resp.ID)
+	}
+
+	if j.Status != protocol.StatusCompleted {
+		t.Errorf("status = %q, want completed", j.Status)
+	}
+
+	if j.CompletedAt.IsZero() {
+		t.Error("CompletedAt empty for direct completed job")
+	}
+
+	if info := jobInfo(j); info.CompletedAt == "" {
+		t.Error("completed_at empty in JobInfo JSON")
+	}
+}
+
+// TestCancelSetsCompletedAt — отмена проставляет время терминального
+// перехода (direct-задачи не получают событие отмены из Kafka).
+func TestCancelSetsCompletedAt(t *testing.T) {
+	srv, _, _ := newTestServer(t)
+
+	srv.jobs.Ensure("job-cancel-1", providerLitellm, "m")
+	srv.jobs.Update("job-cancel-1", func(j *jobs.Job) {
+		j.Status = protocol.StatusRunning
+	})
+
+	req := httptest.NewRequest(http.MethodDelete, "/v1/jobs/job-cancel-1", nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+
+	j, ok := srv.jobs.Store().Get("job-cancel-1")
+	if !ok {
+		t.Fatal("job not found")
+	}
+
+	if j.Status != protocol.StatusCancelled {
+		t.Errorf("status = %q, want cancelled", j.Status)
+	}
+
+	if j.CompletedAt.IsZero() {
+		t.Error("CompletedAt empty for cancelled job")
 	}
 }

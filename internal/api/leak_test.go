@@ -34,6 +34,9 @@ func (leakProvider) Complete(
 	_ *providers.ChatRequest,
 	events chan<- providers.ProviderEvent,
 ) error {
+	// Контракт Provider.Complete: канал закрывается по
+	// завершению/ошибке стрима (как у реальных провайдеров).
+	defer close(events)
 	for _, raw := range []string{
 		`data: {"choices":[{"delta":{"content":"hi"}}]}`,
 		`data: {"choices":[{"delta":{},"finish_reason":"stop"}]}`,
