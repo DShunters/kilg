@@ -18,6 +18,7 @@ import { renderDashboard } from "./pages/dashboard.js";
 import { renderSettings, applyDensity } from "./pages/settings.js";
 import { renderProviders } from "./pages/providers.js";
 import { renderJobs } from "./pages/jobs.js";
+import { renderMetricsPage } from "./pages/metrics.js";
 import { stubRenderer } from "./pages/stubs.js";
 
 /** Пункты навигации (AUD-37 §6). */
@@ -163,7 +164,7 @@ function renderShell(app: HTMLElement, session: SessionResponse): void {
     { name: "traffic", path: "/traffic", title: "Traffic Flow", render: stubRenderer("traffic", 4) },
     { name: "providers", path: "/providers", title: "Providers", render: renderProviders },
     { name: "jobs", path: "/jobs", title: "Jobs", render: renderJobs },
-    { name: "metrics", path: "/metrics", title: "Metrics", render: stubRenderer("metrics", 3) },
+    { name: "metrics", path: "/metrics", title: "Metrics", render: renderMetricsPage },
     { name: "kafka", path: "/kafka", title: "Kafka", render: stubRenderer("kafka", 5) },
     { name: "events", path: "/events", title: "Events", render: stubRenderer("events", 5) },
   ];
