@@ -86,7 +86,7 @@ test-frontend: ## Run admin UI frontend tests (vitest, AUD-37)
 	cd frontend && pnpm run test
 
 .PHONY: frontend
-frontend: ## Build admin UI frontend (frontend/ -> internal/ui/static, AUD-37)
+frontend: ## Build admin UI frontend (frontend/ -> internal/ui/static)
 	@command -v node >/dev/null 2>&1 || { \
 		echo "ERROR: node not found in PATH. Install Node.js 20+ (brew install node)."; \
 		echo "NOTE: the prebuilt SPA is already committed in internal/ui/static/ —"; \
@@ -190,7 +190,7 @@ build-linux: ## Builds for Linux (amd64) file name bin/gateway-kilg-linux-amd64 
 		&& \
                 go build \
                 -buildvcs=false \
-                -o $(BINARY_PATH_VIDEOASK) \
+                -o $(PROJECT_BIN)/$(BINARY_NAME_VIDEOASK)-kilg-linux-amd64 \
                 ./cmd/videoask
 
 # Сборка для MAC (amd64)
