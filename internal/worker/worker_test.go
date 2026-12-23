@@ -151,6 +151,7 @@ func newTestWorker(
 	heartbeat time.Duration,
 ) *Worker {
 	t.Helper()
+
 	return New(prod, prov, testTopics(), testMetrics(), testLogger(),
 		workers, maxRetry, heartbeat)
 }
@@ -180,6 +181,7 @@ func eventValues(
 	topic string,
 ) []protocol.Event {
 	t.Helper()
+
 	recs := prod.RecordsFor(topic)
 
 	out := make([]protocol.Event, 0, len(recs))
@@ -209,16 +211,19 @@ func completedPayloadOf(
 	if err := json.Unmarshal(ev.Payload, &cp); err != nil {
 		t.Fatalf("completed payload: %v", err)
 	}
+
 	return cp
 }
 
 // failedPayloadOf decodes the failed event payload.
 func failedPayloadOf(t *testing.T, ev protocol.Event) protocol.FailedPayload {
 	t.Helper()
+
 	var fp protocol.FailedPayload
 	if err := json.Unmarshal(ev.Payload, &fp); err != nil {
 		t.Fatalf("failed payload: %v", err)
 	}
+
 	return fp
 }
 
@@ -231,27 +236,34 @@ func expectCompletionRecord(
 	reasoning string,
 ) {
 	t.Helper()
+
 	comps := prod.RecordsFor(testTopics().Completed)
 	if len(comps) != 1 {
 		t.Fatalf("completion records = %d, want 1", len(comps))
 	}
+
 	var comp protocol.Completion
 	if err := json.Unmarshal(comps[0].Value, &comp); err != nil {
 		t.Fatalf("unmarshal completion: %v", err)
 	}
+
 	if comp.Content != content {
 		t.Errorf("completion content = %q, want %q", comp.Content, content)
 	}
+
 	if comp.Reasoning != reasoning {
 		t.Errorf("completion reasoning = %q, want %q",
 			comp.Reasoning, reasoning)
 	}
+
 	if comp.Status != protocol.StatusCompleted {
 		t.Errorf("status = %q", comp.Status)
 	}
+
 	if comp.RequestID != reqID {
 		t.Errorf("request_id = %q, want %q", comp.RequestID, reqID)
 	}
+
 	if string(comps[0].Key) != reqID {
 		t.Errorf("kafka key = %q, want request id", comps[0].Key)
 	}
@@ -265,6 +277,7 @@ func expectDLQRecord(
 	attempt int,
 ) {
 	t.Helper()
+
 	dlq := prod.RecordsFor(testTopics().DLQ)
 	if len(dlq) != 1 {
 		t.Fatalf("dlq records = %d, want 1", len(dlq))
@@ -279,6 +292,7 @@ func expectDLQRecord(
 	if dr.RequestID != reqID || dr.Attempt != attempt {
 		t.Errorf("dlq record = %+v", dr)
 	}
+
 	if len(dr.Original) == 0 {
 		t.Error("dlq record must keep the original payload")
 	}
@@ -303,6 +317,7 @@ func expectEventSequence(
 	want []string,
 ) {
 	t.Helper()
+
 	if len(events) != len(want) {
 		t.Fatalf("events = %v, want %v", eventTypes(events), want)
 	}
@@ -344,13 +359,16 @@ func successScript() []providers.ProviderEvent {
 // assertProviderRequest checks the request the provider received.
 func assertProviderRequest(t *testing.T, prov *fakeProvider) {
 	t.Helper()
+
 	last := prov.lastRequest()
 	if last.Model != envModel {
 		t.Errorf("model = %q, want env-model (envelope wins)", last.Model)
 	}
+
 	if !last.Stream {
 		t.Error("stream must be true on heavy path")
 	}
+
 	if len(last.Extra) == 0 {
 		t.Error("Extra must preserve the original request payload")
 	}
@@ -359,6 +377,7 @@ func assertProviderRequest(t *testing.T, prov *fakeProvider) {
 // assertCompletedPayload checks aggregated completed payload.
 func assertCompletedPayload(t *testing.T, cp protocol.CompletedPayload) {
 	t.Helper()
+
 	if cp.Content != "Hello world" {
 		t.Errorf("content = %q, want 'Hello world'", cp.Content)
 	}
@@ -374,12 +393,15 @@ func assertCompletedPayload(t *testing.T, cp protocol.CompletedPayload) {
 	if cp.FinishReason != "stop" {
 		t.Errorf("finish_reason = %q, want stop", cp.FinishReason)
 	}
+
 	if !cp.Stream {
 		t.Error("stream must be true in completed payload")
 	}
+
 	if cp.Events != 3 {
 		t.Errorf("events = %d, want 3", cp.Events)
 	}
+
 	if !strings.Contains(string(cp.Usage), `"total_tokens":15`) {
 		t.Errorf("usage = %s, want total_tokens 15", cp.Usage)
 	}
@@ -416,6 +438,7 @@ func TestWorkerSuccessStreamsRawEvents(t *testing.T) {
 	if err := json.Unmarshal(events[1].Payload, &raw1); err != nil {
 		t.Fatalf("raw payload: %v", err)
 	}
+
 	if raw1.Data != chunkHello {
 		t.Errorf("raw data = %q, want verbatim chunk", raw1.Data)
 	}
@@ -427,6 +450,7 @@ func TestWorkerSuccessStreamsRawEvents(t *testing.T) {
 	if n := len(prod.RecordsFor(top.Failed)); n != 0 {
 		t.Errorf("failed records = %d, want 0", n)
 	}
+
 	if n := len(prod.RecordsFor(top.DLQ)); n != 0 {
 		t.Errorf("dlq records = %d, want 0", n)
 	}
@@ -481,9 +505,11 @@ func TestWorkerUnknownRawEventPreserved(t *testing.T) {
 	if err := json.Unmarshal(events[1].Payload, &raw); err != nil {
 		t.Fatalf("raw payload: %v", err)
 	}
+
 	if raw.Data != "provider-specific line" {
 		t.Errorf("raw data = %q", raw.Data)
 	}
+
 	cp := completedPayloadOf(t, events[2])
 	if cp.Content != "" || cp.Reasoning != "" {
 		t.Errorf("aggregation of non-JSON chunk must be empty, got %+v", cp)
@@ -547,9 +573,11 @@ func TestWorkerEmptyStreamFails(t *testing.T) {
 	if got := eventTypes(events); len(got) != 3 {
 		t.Fatalf("events = %v, want started, started, failed", got)
 	}
+
 	if events[2].Type != protocol.TypeFailed {
 		t.Errorf("last event = %q, want failed", events[2].Type)
 	}
+
 	fp := failedPayloadOf(t, events[2])
 	if !fp.Retryable {
 		t.Error("empty stream must be retryable")
@@ -578,6 +606,7 @@ func TestWorkerNonRetryableNoRetryNoDLQ(t *testing.T) {
 	if got := eventTypes(events); len(got) != 2 {
 		t.Fatalf("events = %v, want started + failed", got)
 	}
+
 	fp := failedPayloadOf(t, events[1])
 	if fp.Retryable || fp.Attempt != 1 {
 		t.Errorf("failed payload = %+v, want non-retryable attempt 1", fp)
@@ -587,6 +616,7 @@ func TestWorkerNonRetryableNoRetryNoDLQ(t *testing.T) {
 	if len(failed) != 1 {
 		t.Fatalf("llm.failed records = %d, want 1", len(failed))
 	}
+
 	if len(prod.RecordsFor(top.DLQ)) != 0 {
 		t.Error("dlq records must be empty for non-retryable failure")
 	}
@@ -608,7 +638,9 @@ func TestWorkerHeartbeatDuringSilentProvider(t *testing.T) {
 	}
 
 	events := eventValues(t, prod, top.Events)
+
 	var firstHBLastSeq uint64
+
 	hbCount := 0
 
 	for _, ev := range events {
@@ -628,9 +660,11 @@ func TestWorkerHeartbeatDuringSilentProvider(t *testing.T) {
 			firstHBLastSeq = hb.LastSequence
 		}
 	}
+
 	if hbCount < 1 {
 		t.Errorf("heartbeat count = %d, want >= 1 (provider silent 150ms, period 40ms)", hbCount)
 	}
+
 	if firstHBLastSeq != 1 {
 		t.Errorf("first heartbeat last_sequence = %d, want 1 (only started published)", firstHBLastSeq)
 	}
@@ -665,6 +699,7 @@ func TestWorkerContextCancelDuringBackoff(t *testing.T) {
 	if len(prod.RecordsFor(top.Failed)) != 0 {
 		t.Error("failed records must be empty after cancel")
 	}
+
 	if len(prod.RecordsFor(top.DLQ)) != 0 {
 		t.Error("dlq records must be empty after cancel")
 	}
@@ -689,9 +724,11 @@ func TestWorkerFailedTopicPublishFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("process must fail when llm.failed publish fails")
 	}
+
 	if !strings.Contains(err.Error(), top.Failed) {
 		t.Errorf("err = %v, want mention of %s", err, top.Failed)
 	}
+
 	if len(prod.RecordsFor(top.DLQ)) != 0 {
 		t.Error("dlq records must be empty when failed publish fails")
 	}
@@ -745,9 +782,11 @@ func TestRunInvalidRecordsGoToDLQ(t *testing.T) {
 		if err := json.Unmarshal(r.Value, &dr); err != nil {
 			t.Fatalf("dlq record %d: %v", i, err)
 		}
+
 		if dr.Attempt != 0 {
 			t.Errorf("dlq record %d attempt = %d, want 0", i, dr.Attempt)
 		}
+
 		if len(dr.Original) == 0 {
 			t.Errorf("dlq record %d must keep the original payload", i)
 		}
@@ -788,6 +827,7 @@ func TestRunHandlerErrorPropagates(t *testing.T) {
 	if err == nil {
 		t.Fatal("Run must propagate handler error")
 	}
+
 	if !strings.Contains(err.Error(), top.Failed) {
 		t.Errorf("err = %v, want mention of %s", err, top.Failed)
 	}
@@ -795,6 +835,7 @@ func TestRunHandlerErrorPropagates(t *testing.T) {
 
 func mustMarshal(t *testing.T, v any) []byte {
 	t.Helper()
+
 	b, err := json.Marshal(v)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -810,15 +851,17 @@ func TestWorkerAggregatesToolCalls(t *testing.T) {
 	top := testTopics()
 	prod := kafka.NewFakeProducer()
 
-	const tcStart = `{"id":"c1","choices":[{"index":0,
+	const (
+		tcStart = `{"id":"c1","choices":[{"index":0,
 		"delta":{"tool_calls":[{"index":0,"id":"call_1",
 		"type":"function",
 		"function":{"name":"get_weather","arguments":""}}]}}]}`
-	const tcArgs = `{"id":"c1","choices":[{"index":0,
+		tcArgs = `{"id":"c1","choices":[{"index":0,
 		"delta":{"tool_calls":[{"index":0,
 		"function":{"arguments":"{\"city\": \"MSK\"}"}}]}}]}`
-	const tcDone = `{"id":"c1","choices":[{"index":0,
+		tcDone = `{"id":"c1","choices":[{"index":0,
 		"delta":{},"finish_reason":"tool_calls"}]}`
+	)
 
 	prov := &fakeProvider{script: []providers.ProviderEvent{
 		rawEvent(tcStart),
@@ -852,9 +895,11 @@ func TestWorkerAggregatesToolCalls(t *testing.T) {
 	if tc.ID != "call_1" {
 		t.Errorf("id = %q, want call_1", tc.ID)
 	}
+
 	if tc.Function.Name != "get_weather" {
 		t.Errorf("name = %q, want get_weather", tc.Function.Name)
 	}
+
 	if tc.Function.Arguments != `{"city": "MSK"}` {
 		t.Errorf("arguments = %q, want merged JSON",
 			tc.Function.Arguments)
@@ -902,9 +947,11 @@ func TestWorkerMultimodalPayloadPassthrough(t *testing.T) {
 	if last == nil {
 		t.Fatal("provider was not called")
 	}
+
 	if !last.Stream {
 		t.Error("stream must be true on heavy path")
 	}
+
 	if last.Model != envModel {
 		t.Errorf("model = %q, want env-model (envelope wins)",
 			last.Model)
@@ -914,15 +961,18 @@ func TestWorkerMultimodalPayloadPassthrough(t *testing.T) {
 	if !strings.Contains(string(last.Extra), "image_url") {
 		t.Errorf("Extra lost image_url: %s", last.Extra)
 	}
+
 	if !strings.Contains(string(last.Extra), "QUJDRA==") {
 		t.Errorf("Extra lost base64 data: %s", last.Extra)
 	}
+
 	if !strings.Contains(string(last.Extra), `"max_tokens":300`) {
 		t.Errorf("Extra lost max_tokens: %s", last.Extra)
 	}
 
 	// Пайплайн completed отработал штатно.
 	events := eventValues(t, prod, top.Events)
+
 	cp := completedPayloadOf(t, events[len(events)-1])
 	if cp.Content != "Hello world" {
 		t.Errorf("content = %q, want 'Hello world'", cp.Content)

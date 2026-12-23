@@ -51,9 +51,11 @@ func TestFixtureSDKChatStreamShape(t *testing.T) {
 	if !strings.Contains(body, `"object":"chat.completion.chunk"`) {
 		t.Error("chunk object missing")
 	}
+
 	if !strings.Contains(body, `"finish_reason"`) {
 		t.Error("finish_reason missing")
 	}
+
 	if !strings.HasSuffix(strings.TrimSpace(body), "data: [DONE]") {
 		t.Error("[DONE] terminator missing")
 	}
@@ -107,9 +109,11 @@ func TestFixtureResponsesSDKShape(t *testing.T) {
 	if obj.Object != "response" || obj.Status != "completed" {
 		t.Errorf("object/status = %s/%s", obj.Object, obj.Status)
 	}
+
 	if !strings.HasPrefix(obj.ID, "resp_") {
 		t.Errorf("id = %q", obj.ID)
 	}
+
 	if len(obj.Output) != 1 || obj.Output[0].Type != "message" ||
 		len(obj.Output[0].Content) != 1 ||
 		obj.Output[0].Content[0].Type != "output_text" {
@@ -180,6 +184,7 @@ func assertFixtureEmbeddingsData(
 		if d.Object != "embedding" || d.Index != i {
 			t.Errorf("data[%d] = %+v", i, d)
 		}
+
 		if len(d.Embedding) != 4 {
 			t.Errorf("data[%d] dim = %d", i, len(d.Embedding))
 		}

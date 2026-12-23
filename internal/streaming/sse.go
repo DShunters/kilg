@@ -24,16 +24,21 @@ func WriteEvent(w http.ResponseWriter, flusher http.Flusher, id string, data str
 	if id != "" {
 		fmt.Fprintf(&b, "id: %s\n", id)
 	}
+
 	for _, line := range strings.Split(data, "\n") {
 		fmt.Fprintf(&b, "data: %s\n", line)
 	}
+
 	b.WriteString("\n")
+
 	if _, err := w.Write([]byte(b.String())); err != nil {
 		return err
 	}
+
 	if flusher != nil {
 		flusher.Flush()
 	}
+
 	return nil
 }
 
@@ -46,6 +51,7 @@ func WriteDone(w http.ResponseWriter, flusher http.Flusher) error {
 // multi-line data fields and ignores comments/other event fields.
 func ParseSSE(r *bufio.Reader) (data string, err error) {
 	var datas []string
+
 	for {
 		line, err := r.ReadString('\n')
 		if len(line) > 0 {
@@ -54,11 +60,14 @@ func ParseSSE(r *bufio.Reader) (data string, err error) {
 				if len(datas) > 0 {
 					return strings.Join(datas, "\n"), err
 				}
+
 				if err != nil {
 					return "", err
 				}
+
 				continue
 			}
+
 			if strings.HasPrefix(line, "data:") {
 				d := strings.TrimPrefix(line, "data:")
 				d = strings.TrimPrefix(d, " ")
@@ -66,10 +75,12 @@ func ParseSSE(r *bufio.Reader) (data string, err error) {
 			}
 			// "event:", "id:", ":comment" lines are ignored.
 		}
+
 		if err != nil {
 			if len(datas) > 0 {
 				return strings.Join(datas, "\n"), err
 			}
+
 			return "", err
 		}
 	}

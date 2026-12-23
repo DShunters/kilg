@@ -48,6 +48,7 @@ func ParseEnvFile(path string) (map[string]string, error) {
 		if os.IsNotExist(err) {
 			return map[string]string{}, nil
 		}
+
 		return nil, fmt.Errorf("read env file: %w", err)
 	}
 
@@ -91,6 +92,7 @@ func parseEnvValue(rest string) string {
 		// Экранированные последовательности внутри двойных
 		// кавычек раскрываются минимально: \" и \\.
 		inner = strings.ReplaceAll(inner, `\"`, `"`)
+
 		return strings.ReplaceAll(inner, `\\`, `\`)
 	}
 
@@ -187,6 +189,7 @@ func readEnvForWrite(
 		if os.IsNotExist(err) {
 			return "", 0o644, false, nil
 		}
+
 		return "", 0, false, fmt.Errorf("read env file: %w", err)
 	}
 
@@ -283,6 +286,7 @@ func writeEnvAtomic(path string, content string, mode os.FileMode) error {
 	if _, err := tmp.WriteString(content); err != nil {
 		tmp.Close()
 		os.Remove(tmpName)
+
 		return fmt.Errorf("write temp env file: %w", err)
 	}
 

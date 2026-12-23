@@ -27,6 +27,7 @@ type Metrics struct {
 // NewMetrics registers collectors on the given registry.
 func NewMetrics(reg prometheus.Registerer) *Metrics {
 	f := promauto.With(reg)
+
 	return &Metrics{
 		RequestsTotal: f.NewCounterVec(prometheus.CounterOpts{
 			Name: "llm_requests_total",

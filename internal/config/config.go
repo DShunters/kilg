@@ -207,6 +207,7 @@ func Load() Config {
 	c := Default()
 	c.HTTPAddr = getEnv("HTTP_ADDR", c.HTTPAddr)
 	c.DefaultModel = getEnv("DEFAULT_MODEL", c.DefaultModel)
+
 	c.WorkerHTTPAddr = getEnv("WORKER_HTTP_ADDR", c.WorkerHTTPAddr)
 	if keys := getEnv("API_KEYS", ""); keys != "" {
 		for _, k := range strings.Split(keys, ",") {
@@ -305,6 +306,7 @@ func Load() Config {
 	c.IdempotencyTTL = getDuration("IDEMPOTENCY_TTL", c.IdempotencyTTL)
 	c.VisionDirectMaxBytes = getInt("VISION_DIRECT_MAX_BYTES", c.VisionDirectMaxBytes)
 	c.VideoDirectMaxSeconds = getFloat("VIDEO_DIRECT_MAX_SECONDS", c.VideoDirectMaxSeconds)
+
 	return c
 }
 
@@ -312,6 +314,7 @@ func getEnv(key, def string) string {
 	if v, ok := os.LookupEnv(key); ok && strings.TrimSpace(v) != "" {
 		return strings.TrimSpace(v)
 	}
+
 	return def
 }
 
@@ -323,6 +326,7 @@ func splitList(s string) []string {
 			out = append(out, p)
 		}
 	}
+
 	return out
 }
 
@@ -332,8 +336,10 @@ func getInt(key string, def int) int {
 		if err == nil {
 			return n
 		}
+
 		warnBadEnv(key, v, err)
 	}
+
 	return def
 }
 
@@ -343,8 +349,10 @@ func getBool(key string, def bool) bool {
 		if err == nil {
 			return b
 		}
+
 		warnBadEnv(key, v, err)
 	}
+
 	return def
 }
 
@@ -363,6 +371,7 @@ func getFloat(key string, def float64) float64 {
 			warnBadEnv(key, v, err)
 		}
 	}
+
 	return def
 }
 
@@ -372,8 +381,10 @@ func getDuration(key string, def time.Duration) time.Duration {
 		if err == nil {
 			return d
 		}
+
 		warnBadEnv(key, v, err)
 	}
+
 	return def
 }
 
@@ -386,12 +397,15 @@ func getBytes(key string, def int64) int64 {
 			warnBadEnv(key, v, err)
 			return def
 		}
+
 		if n <= 0 {
 			warnBadEnv(key, v, fmt.Errorf("must be positive"))
 			return def
 		}
+
 		return n
 	}
+
 	return def
 }
 

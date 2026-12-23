@@ -72,12 +72,15 @@ func NewMemoryStore(maxJobs int) *MemoryStore {
 func (s *MemoryStore) Create(job *Job) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	if _, ok := s.jobs[job.ID]; ok {
 		return ErrExists
 	}
+
 	s.jobs[job.ID] = job
 	s.order = append(s.order, job.ID)
 	s.evictLocked()
+
 	return nil
 }
 
@@ -106,11 +109,14 @@ func (s *MemoryStore) evictLocked() {
 func (s *MemoryStore) Get(id string) (*Job, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+
 	j, ok := s.jobs[id]
 	if !ok {
 		return nil, false
 	}
+
 	cp := *j
+
 	return &cp, true
 }
 
@@ -118,10 +124,12 @@ func (s *MemoryStore) Get(id string) (*Job, bool) {
 func (s *MemoryStore) Update(id string, fn func(*Job)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	j, ok := s.jobs[id]
 	if !ok {
 		return
 	}
+
 	fn(j)
 	j.UpdatedAt = time.Now().UTC()
 }
@@ -130,11 +138,13 @@ func (s *MemoryStore) Update(id string, fn func(*Job)) {
 func (s *MemoryStore) List() []*Job {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+
 	out := make([]*Job, 0, len(s.order))
 	for _, id := range s.order {
 		cp := *s.jobs[id]
 		out = append(out, &cp)
 	}
+
 	return out
 }
 
@@ -142,10 +152,13 @@ func (s *MemoryStore) List() []*Job {
 func (s *MemoryStore) Forget(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	if _, ok := s.jobs[id]; !ok {
 		return
 	}
+
 	delete(s.jobs, id)
+
 	for i, v := range s.order {
 		if v == id {
 			s.order = append(s.order[:i], s.order[i+1:]...)
@@ -173,6 +186,7 @@ func (m *Manager) Update(id string, fn func(*Job)) { m.store.Update(id, fn) }
 // Ensure creates the job if it does not exist yet.
 func (m *Manager) Ensure(id, provider, model string) {
 	m.store.Update(id, func(*Job) {})
+
 	if _, ok := m.store.Get(id); !ok {
 		now := time.Now().UTC()
 		_ = m.store.Create(&Job{
@@ -209,10 +223,12 @@ func (m *Manager) Apply(ev protocol.Event) bool {
 			applyStatus(j, ev)
 		}
 	})
+
 	j, ok := m.store.Get(ev.RequestID)
 	if !ok {
 		return false
 	}
+
 	return isTerminalStatus(j.Status)
 }
 
@@ -223,9 +239,11 @@ func applyMetadata(j *Job, ev protocol.Event) {
 	if j.Provider == "" {
 		j.Provider = ev.Provider
 	}
+
 	if j.Model == "" {
 		j.Model = ev.Model
 	}
+
 	if ev.Sequence > j.Sequence {
 		j.Sequence = ev.Sequence
 	}

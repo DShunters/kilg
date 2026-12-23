@@ -56,6 +56,7 @@ func TestMultimodalCapabilitiesConsistency(t *testing.T) {
 	if !ollamaCaps.Vision {
 		t.Error("ollama vision should be declared (best-effort)")
 	}
+
 	if ollamaCaps.Video {
 		t.Error("ollama video should NOT be declared")
 	}

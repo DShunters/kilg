@@ -222,12 +222,14 @@ func TestParallelShardFallback(t *testing.T) {
 			var body struct {
 				Input []string `json:"input"`
 			}
+
 			_ = json.NewDecoder(r.Body).Decode(&body)
 
 			for _, in := range body.Input {
 				if strings.Contains(in, "bad") {
 					w.WriteHeader(500)
 					_, _ = w.Write([]byte(`{"error":"bad shard"}`))
+
 					return
 				}
 			}
@@ -243,6 +245,7 @@ func TestParallelShardFallback(t *testing.T) {
 			var body struct {
 				Input []string `json:"input"`
 			}
+
 			_ = json.NewDecoder(r.Body).Decode(&body)
 
 			_, _ = w.Write([]byte(vecBody("3.", len(body.Input))))

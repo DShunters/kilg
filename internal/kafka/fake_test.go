@@ -21,6 +21,7 @@ func TestFakeProducer(t *testing.T) {
 	if string(recs[0].Key) != "key1" {
 		t.Errorf("key = %q", recs[0].Key)
 	}
+
 	if string(recs[0].Value) != "value1" {
 		t.Errorf("value = %q", recs[0].Value)
 	}
@@ -43,6 +44,7 @@ func TestFakeReader(t *testing.T) {
 	reader.SetRecords("key1", recs)
 
 	ctx := context.Background()
+
 	got, err := reader.ReadAll(ctx, "key1")
 	if err != nil {
 		t.Fatalf("ReadAll: %v", err)

@@ -55,9 +55,11 @@ func TestChatRequestScalarsUnmarshal(t *testing.T) {
 	if req.N == nil || *req.N != 2 {
 		t.Errorf("n = %v", req.N)
 	}
+
 	if req.Seed == nil || *req.Seed != int64(42) {
 		t.Errorf("seed = %v", req.Seed)
 	}
+
 	if req.ParallelToolCalls == nil || !*req.ParallelToolCalls {
 		t.Errorf("parallel_tool_calls = %v", req.ParallelToolCalls)
 	}
@@ -71,12 +73,15 @@ func TestChatRequestStringsUnmarshal(t *testing.T) {
 	if req.ReasoningEffort != testEffortHigh {
 		t.Errorf("reasoning_effort = %q", req.ReasoningEffort)
 	}
+
 	if req.User != "u1" || req.ServiceTier != "default" {
 		t.Error("user/service_tier lost")
 	}
+
 	if len(req.LogitBias) != 2 || req.LogitBias["1234"] != -100 {
 		t.Errorf("logit_bias = %v", req.LogitBias)
 	}
+
 	if req.Metadata["k"] != "v" {
 		t.Error("metadata lost")
 	}
@@ -95,12 +100,15 @@ func TestChatRequestToolsUnmarshal(t *testing.T) {
 	if fn.Name != "read_file" {
 		t.Errorf("tool name = %q", fn.Name)
 	}
+
 	if fn.Strict == nil || !*fn.Strict {
 		t.Error("strict lost")
 	}
+
 	if string(fn.Parameters) == "" {
 		t.Error("parameters schema lost")
 	}
+
 	if !strings.Contains(string(req.ToolChoice), "read_file") {
 		t.Errorf("tool_choice lost: %s", req.ToolChoice)
 	}
@@ -113,9 +121,11 @@ func TestChatRequestModalitiesAudioUnmarshal(t *testing.T) {
 	if len(req.Modalities) != 1 || req.Modalities[0] != "text" {
 		t.Error("modalities lost")
 	}
+
 	if req.Audio == nil || req.Audio.Voice != "alloy" {
 		t.Fatalf("audio lost: %+v", req.Audio)
 	}
+
 	if req.Audio.Format == nil || req.Audio.Format.Format != "wav" {
 		t.Errorf("audio format lost: %+v", req.Audio.Format)
 	}
@@ -166,9 +176,11 @@ func TestChatRequestRoundTrip(t *testing.T) {
 		back.ReasoningEffort != testEffortHigh {
 		t.Errorf("round-trip lost fields: %s", out)
 	}
+
 	if string(back.Extra["custom_provider_field"]) != `"keep-me"` {
 		t.Errorf("round-trip lost Extra: %s", out)
 	}
+
 	if strings.Count(string(out), `"custom_provider_field"`) != 1 {
 		t.Errorf("duplicate field emission: %s", out)
 	}
@@ -187,9 +199,11 @@ func TestChatMessageToolFields(t *testing.T) {
 	if m.ToolCallID != testCallID {
 		t.Errorf("tool_call_id = %q", m.ToolCallID)
 	}
+
 	if m.Refusal != nil {
 		t.Errorf("refusal should be nil for null: %v", *m.Refusal)
 	}
+
 	if string(m.Extra["future_field"]) != "7" {
 		t.Errorf("extra field lost: %v", m.Extra)
 	}
@@ -205,12 +219,15 @@ func TestChatMessageToolFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
+
 	if !strings.Contains(string(out), `"refusal":"I can't"`) {
 		t.Errorf("refusal not emitted: %s", out)
 	}
+
 	if !strings.Contains(string(out), `"tool_call_id":"`+testCallID+`"`) {
 		t.Errorf("tool_call_id not emitted: %s", out)
 	}
+
 	if !strings.Contains(string(out), `"tool_calls"`) {
 		t.Errorf("tool_calls not emitted: %s", out)
 	}
@@ -239,6 +256,7 @@ func TestValidateChatRequestValid(t *testing.T) {
 	req.ToolChoice = json.RawMessage(`"auto"`)
 	req.ReasoningEffort = testEffortHigh
 	req.N = intPtr(1)
+
 	req.Temperature = f64Ptr(1.5)
 	if body := ValidateChatRequest(&req); body != nil {
 		t.Fatalf("full request rejected: %+v", body)
@@ -283,12 +301,14 @@ func TestValidateChatRequestTools(t *testing.T) {
 	}
 
 	badType := base()
+
 	badType.Tools = []ToolDefinition{{Type: "mcp"}}
 	if body := ValidateChatRequest(&badType); body == nil {
 		t.Error("bad tool type accepted")
 	}
 
 	noName := base()
+
 	noName.Tools = []ToolDefinition{{Type: testFuncType}}
 	if body := ValidateChatRequest(&noName); body == nil ||
 		!strings.Contains(*body.Param, "name") {
@@ -316,10 +336,12 @@ func TestValidateToolChoice(t *testing.T) {
 			Messages:   []ChatMessage{{Role: roleUser}},
 			ToolChoice: json.RawMessage(c.raw),
 		}
+
 		body := ValidateChatRequest(&req)
 		if c.ok && body != nil {
 			t.Errorf("tool_choice %s rejected: %+v", c.raw, body)
 		}
+
 		if !c.ok && body == nil {
 			t.Errorf("tool_choice %s accepted", c.raw)
 		}
@@ -345,6 +367,7 @@ func TestValidateChatRequestRanges(t *testing.T) {
 	for _, c := range cases {
 		req := ChatRequest{Messages: []ChatMessage{{Role: roleUser}}}
 		c.mut(&req)
+
 		if body := ValidateChatRequest(&req); body == nil {
 			t.Errorf("%s accepted", c.name)
 		}
@@ -355,6 +378,7 @@ func TestValidateChatRequestRanges(t *testing.T) {
 	req.Temperature = f64Ptr(2)
 	req.TopP = f64Ptr(1)
 	req.LogitBias = map[string]float64{"1": 100, "2": -100}
+
 	req.ReasoningEffort = "xhigh"
 	if body := ValidateChatRequest(&req); body != nil {
 		t.Errorf("boundaries rejected: %+v", body)
@@ -386,12 +410,14 @@ func TestEffectiveMaxTokens(t *testing.T) {
 
 func TestEmbeddingsInputs(t *testing.T) {
 	single := EmbeddingsRequest{Input: json.RawMessage(`"hello"`)}
+
 	in, err := single.Inputs()
 	if err != nil || len(in) != 1 || in[0] != "hello" {
 		t.Errorf("string input: %v %v", in, err)
 	}
 
 	arr := EmbeddingsRequest{Input: json.RawMessage(`["a","b"]`)}
+
 	in, err = arr.Inputs()
 	if err != nil || len(in) != 2 {
 		t.Errorf("array input: %v %v", in, err)
@@ -463,11 +489,14 @@ func TestEmbeddingsResponseShape(t *testing.T) {
 	if back["object"] != "list" {
 		t.Errorf("object = %v", back["object"])
 	}
+
 	data := back["data"].([]any)
+
 	item := data[0].(map[string]any)
 	if item["object"] != "embedding" {
 		t.Errorf("data.object = %v", item["object"])
 	}
+
 	if _, ok := item["embedding"]; !ok {
 		t.Error("embedding missing")
 	}
@@ -506,6 +535,7 @@ func TestEncodeEmbeddingBase64(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode nil: %v", err)
 	}
+
 	if got2 != "" {
 		t.Errorf("nil = %q", got2)
 	}

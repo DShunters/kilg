@@ -55,7 +55,6 @@ func TestBuildRequestBody(t *testing.T) {
 	if req.Model != testModel || req.MaxTokens != 800 || req.Stream {
 		t.Errorf("request fields wrong: %+v", req)
 	}
-
 }
 
 // TestBuildRequestBodyParts проверяет состав content-частей.
@@ -100,7 +99,6 @@ func TestBuildRequestBodyParts(t *testing.T) {
 
 func TestBuildRequestBodyMissingFile(t *testing.T) {
 	_, err := BuildRequestBody(Options{VideoPath: "/no/such/video.mp4"})
-
 	if err == nil {
 		t.Fatal("expected error for missing video file")
 	}
@@ -200,6 +198,7 @@ func TestRunPlainShowReasoning(t *testing.T) {
 	if !strings.Contains(errOut.String(), "размышляю") {
 		t.Errorf("stderr = %q", errOut.String())
 	}
+
 	if strings.Contains(out.String(), "размышляю") {
 		t.Errorf("reasoning leaked to stdout: %q", out.String())
 	}
@@ -221,6 +220,7 @@ func TestRunStream(t *testing.T) {
 				`data: [DONE]`,
 			} {
 				_, _ = w.Write([]byte(line + "\n\n"))
+
 				flusher.Flush()
 			}
 		},
@@ -244,6 +244,7 @@ func TestRunStream(t *testing.T) {
 	if out.String() != "Тигр идёт" {
 		t.Errorf("stdout = %q, want 'Тигр идёт'", out.String())
 	}
+
 	if !strings.Contains(errOut.String(), "дум") {
 		t.Errorf("stderr = %q", errOut.String())
 	}
@@ -301,7 +302,6 @@ func TestRunContextTimeout(t *testing.T) {
 		VideoPath: path,
 		BaseURL:   srv.URL,
 	}, &strings.Builder{}, &strings.Builder{})
-
 	if err == nil {
 		t.Fatal("expected timeout error")
 	}
@@ -316,7 +316,6 @@ func TestRunContextTimeout(t *testing.T) {
 func TestRunMissingVideoPath(t *testing.T) {
 	err := Run(context.Background(), Options{},
 		&strings.Builder{}, &strings.Builder{})
-
 	if err == nil {
 		t.Fatal("expected error for empty video path")
 	}

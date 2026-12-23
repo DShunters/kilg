@@ -15,6 +15,7 @@ func TestFieldRegistryKeysUnique(t *testing.T) {
 		if seen[m.Key] {
 			t.Errorf("duplicate key %s", m.Key)
 		}
+
 		seen[m.Key] = true
 
 		if m.Label == "" || m.Group == "" {
@@ -39,9 +40,11 @@ func TestValidateBool(t *testing.T) {
 	if err := ValidateValue(m, "true"); err != nil {
 		t.Errorf("true: %v", err)
 	}
+
 	if err := ValidateValue(m, "false"); err != nil {
 		t.Errorf("false: %v", err)
 	}
+
 	if err := ValidateValue(m, "yes"); err == nil {
 		t.Error("yes must be invalid")
 	}
@@ -53,9 +56,11 @@ func TestValidateInt(t *testing.T) {
 	if err := ValidateValue(m, "4"); err != nil {
 		t.Errorf("4: %v", err)
 	}
+
 	if err := ValidateValue(m, "0"); err == nil {
 		t.Error("0 below min 1 must be invalid")
 	}
+
 	if err := ValidateValue(m, "abc"); err == nil {
 		t.Error("abc must be invalid")
 	}
@@ -88,6 +93,7 @@ func TestValidateEnum(t *testing.T) {
 	if err := ValidateValue(m, "earliest"); err != nil {
 		t.Errorf("earliest: %v", err)
 	}
+
 	if err := ValidateValue(m, "middle"); err == nil {
 		t.Error("middle must be invalid")
 	}
@@ -99,9 +105,11 @@ func TestValidateList(t *testing.T) {
 	if err := ValidateValue(m, ""); err != nil {
 		t.Errorf("empty allowed: %v", err)
 	}
+
 	if err := ValidateValue(m, "a, b"); err != nil {
 		t.Errorf("a, b: %v", err)
 	}
+
 	if err := ValidateValue(m, "a,,b"); err == nil {
 		t.Error("empty element must be invalid")
 	}
@@ -113,15 +121,19 @@ func TestValidateURL(t *testing.T) {
 	if err := ValidateValue(m, "https://deep.llm.net/v1"); err != nil {
 		t.Errorf("https: %v", err)
 	}
+
 	if err := ValidateValue(m, "http://127.0.0.1:18081/metrics"); err != nil {
 		t.Errorf("http: %v", err)
 	}
+
 	if err := ValidateValue(m, "ftp://x"); err == nil {
 		t.Error("ftp must be invalid")
 	}
+
 	if err := ValidateValue(m, "://bad"); err == nil {
 		t.Error("bad url must be invalid")
 	}
+
 	if err := ValidateValue(m, ""); err == nil {
 		t.Error("empty must be invalid")
 	}
@@ -134,15 +146,19 @@ func TestValidateTargets(t *testing.T) {
 	if err := ValidateValue(m, ok); err != nil {
 		t.Errorf("valid: %v", err)
 	}
+
 	if err := ValidateValue(m, ""); err != nil {
 		t.Errorf("empty allowed: %v", err)
 	}
+
 	if err := ValidateValue(m, "onlyonepart"); err == nil {
 		t.Error("1-part segment must be invalid")
 	}
+
 	if err := ValidateValue(m, "|url"); err == nil {
 		t.Error("empty provider must be invalid")
 	}
+
 	if err := ValidateValue(m, "prov|"); err == nil {
 		t.Error("empty url must be invalid")
 	}
@@ -154,12 +170,15 @@ func TestValidateRewrite(t *testing.T) {
 	if err := ValidateValue(m, "kafka.llm.net:9093=kafka.llm.net:9092"); err != nil {
 		t.Errorf("valid pair: %v", err)
 	}
+
 	if err := ValidateValue(m, ""); err != nil {
 		t.Errorf("empty allowed: %v", err)
 	}
+
 	if err := ValidateValue(m, "no-equals"); err == nil {
 		t.Error("pair without = must be invalid")
 	}
+
 	if err := ValidateValue(m, "=value"); err == nil {
 		t.Error("empty left side must be invalid")
 	}
@@ -171,15 +190,19 @@ func TestValidateListenAddr(t *testing.T) {
 	if err := ValidateValue(m, ":18080"); err != nil {
 		t.Errorf(":18080: %v", err)
 	}
+
 	if err := ValidateValue(m, "0.0.0.0:8080"); err != nil {
 		t.Errorf("0.0.0.0:8080: %v", err)
 	}
+
 	if err := ValidateValue(m, "18080"); err == nil {
 		t.Error("no port must be invalid")
 	}
+
 	if err := ValidateValue(m, ":abc"); err == nil {
 		t.Error("non-numeric port must be invalid")
 	}
+
 	if err := ValidateValue(m, ":"); err == nil {
 		t.Error("empty port must be invalid")
 	}
@@ -198,6 +221,7 @@ func TestFieldMetaByKeyMissing(t *testing.T) {
 	if _, ok := FieldMetaByKey("NO_SUCH_KEY"); ok {
 		t.Error("unknown key must not be found")
 	}
+
 	m, ok := FieldMetaByKey("LOG_LEVEL")
 	if !ok || !m.Hot {
 		t.Errorf("LOG_LEVEL: ok=%v meta=%+v", ok, m)
@@ -219,6 +243,7 @@ func TestFieldRegistryGroupsOrder(t *testing.T) {
 	if len(groups) < 9 {
 		t.Errorf("want >=9 groups, got %d", len(groups))
 	}
+
 	if !strings.Contains(strings.Join(groups, ";"), "Kafka") {
 		t.Error("Kafka group missing")
 	}

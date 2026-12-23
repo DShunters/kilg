@@ -13,9 +13,11 @@ func TestNewMetrics(t *testing.T) {
 	if m == nil {
 		t.Fatal("NewMetrics returned nil")
 	}
+
 	if m.RequestsTotal == nil {
 		t.Error("RequestsTotal is nil")
 	}
+
 	if m.GenerationDur == nil {
 		t.Error("GenerationDur is nil")
 	}

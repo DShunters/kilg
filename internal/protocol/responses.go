@@ -291,9 +291,11 @@ func (r *ResponsesRequest) ToChatRequest() (*ChatRequest, error) {
 	if r.MaxOutputTokens != nil {
 		req.MaxCompletionTokens = r.MaxOutputTokens
 	}
+
 	if r.ParallelToolCalls != nil {
 		req.ParallelToolCalls = r.ParallelToolCalls
 	}
+
 	if r.Metadata != nil {
 		req.Metadata = r.Metadata
 	}
@@ -307,6 +309,7 @@ func (r *ResponsesRequest) convertInput() (
 	var single string
 	if err := json.Unmarshal(r.Input, &single); err == nil {
 		content, _ := json.Marshal(single)
+
 		return []ChatMessage{
 			{Role: responsesRoleUser, Content: content},
 		}, nil
@@ -326,6 +329,7 @@ func (r *ResponsesRequest) convertInput() (
 		if err != nil {
 			return nil, err
 		}
+
 		messages = append(messages, msg...)
 	}
 

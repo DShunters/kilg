@@ -48,13 +48,15 @@ func jobInfo(j *jobs.Job) protocol.JobInfo {
 // @Produce json
 // @Success 200 {object} map[string]any
 // @Security BearerAuth
-// @Router /v1/jobs [get]
+// @Router /v1/jobs [get].
 func (s *Server) handleJobsList(w http.ResponseWriter, r *http.Request) {
 	list := s.jobs.Store().List()
+
 	out := make([]protocol.JobInfo, 0, len(list))
 	for _, j := range list {
 		out = append(out, jobInfo(j))
 	}
+
 	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": out})
 }
 
@@ -68,9 +70,10 @@ func (s *Server) handleJobsList(w http.ResponseWriter, r *http.Request) {
 // @Success 200 {object} protocol.JobInfo
 // @Failure 404 {object} map[string]any
 // @Security BearerAuth
-// @Router /v1/jobs/{id} [get]
+// @Router /v1/jobs/{id} [get].
 func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+
 	j, ok := s.jobs.Store().Get(id)
 	if !ok {
 		if rec := s.recoverJob(r.Context(), id); rec != nil {
@@ -80,6 +83,7 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+
 	writeJSON(w, http.StatusOK, jobInfo(j))
 }
 
@@ -94,14 +98,16 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 // @Success 200 {string} string "SSE stream"
 // @Failure 404 {object} map[string]any
 // @Security BearerAuth
-// @Router /v1/jobs/{id}/events [get]
+// @Router /v1/jobs/{id}/events [get].
 func (s *Server) handleJobEvents(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeJSONError(w, http.StatusInternalServerError, "streaming unsupported")
 		return
 	}
+
 	streaming.SSEHeaders(w)
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
@@ -109,10 +115,12 @@ func (s *Server) handleJobEvents(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Last-Event-ID") != "" {
 		s.metrics.Reconnects.Inc()
 	}
+
 	_, terminal, err := s.replayJobEvents(r.Context(), id, r.Header.Get("Last-Event-ID"), w, flusher)
 	if err != nil {
 		s.log.Warn("job events replay failed", "request_id", id, "err", err)
 	}
+
 	if !terminal {
 		_ = streaming.WriteDone(w, flusher)
 	}
@@ -129,9 +137,10 @@ func (s *Server) handleJobEvents(w http.ResponseWriter, r *http.Request) {
 // @Failure 404 {object} map[string]any
 // @Failure 409 {object} map[string]any
 // @Security BearerAuth
-// @Router /v1/jobs/{id} [delete]
+// @Router /v1/jobs/{id} [delete].
 func (s *Server) handleCancelJob(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+
 	j, ok := s.jobs.Store().Get(id)
 	if !ok {
 		writeJSONError(w, http.StatusNotFound, "job not found")
@@ -157,6 +166,7 @@ func (s *Server) handleCancelJob(w http.ResponseWriter, r *http.Request) {
 	})
 	if err == nil {
 		ev.Provider = j.Provider
+
 		ev.Model = j.Model
 		if b, merr := json.Marshal(ev); merr == nil {
 			s.observePublish(
@@ -192,17 +202,22 @@ func (s *Server) recoverJob(ctx context.Context, id string) *jobs.Job {
 	if err != nil || len(recs) == 0 {
 		return nil
 	}
+
 	s.jobs.Ensure(id, "", "")
+
 	for _, rec := range recs {
 		var ev protocol.Event
 		if err := jsonUnmarshal(rec.Value, &ev); err != nil {
 			continue
 		}
+
 		s.jobs.Apply(ev)
 	}
+
 	j, ok := s.jobs.Store().Get(id)
 	if !ok {
 		return nil
 	}
+
 	return j
 }

@@ -17,11 +17,13 @@ func cfg() config.Config {
 	c.HeavyModel = "HauhauCS/Qwen"
 	c.LiteLLMModel = "gemma-4-E4B-it-GGUF"
 	c.OllamaModel = "llama3.2:3b-instruct-q4_K_M"
+
 	return c
 }
 
 func TestRouteHeavy(t *testing.T) {
 	r := New(cfg())
+
 	route := r.Route(providerHeavy)
 	if route.Provider != providerHeavy || !route.Async {
 		t.Errorf("route = %+v", route)
@@ -35,10 +37,12 @@ func TestRouteHeavy(t *testing.T) {
 
 func TestRouteLiteLLM(t *testing.T) {
 	r := New(cfg())
+
 	route := r.Route(providerLiteLLM)
 	if route.Provider != providerLiteLLM || route.Async {
 		t.Errorf("route = %+v", route)
 	}
+
 	route = r.Route("gemma-4-E4B-it-GGUF")
 	if route.Provider != providerLiteLLM {
 		t.Errorf("full model id route = %+v", route)
@@ -47,10 +51,12 @@ func TestRouteLiteLLM(t *testing.T) {
 
 func TestRouteOllama(t *testing.T) {
 	r := New(cfg())
+
 	route := r.Route(providerOllama)
 	if route.Provider != providerOllama || route.Async {
 		t.Errorf("route = %+v", route)
 	}
+
 	route = r.Route("llama3.2:3b-instruct-q4_K_M")
 	if route.Provider != providerOllama {
 		t.Errorf("full model id route = %+v", route)
@@ -59,6 +65,7 @@ func TestRouteOllama(t *testing.T) {
 
 func TestRouteUnknownDefaultsToHeavy(t *testing.T) {
 	r := New(cfg())
+
 	route := r.Route("some-unknown-model")
 	if route.Provider != providerHeavy || !route.Async {
 		t.Errorf("unknown model should default to heavy async: %+v", route)
@@ -74,6 +81,7 @@ func TestRouteWithCapacityWithinCapacity(t *testing.T) {
 	if got := r.RouteWithCapacity(providerOllama, 2000); got.Provider != providerOllama {
 		t.Errorf("ollama@2000 = %q, want ollama", got.Provider)
 	}
+
 	if got := r.RouteWithCapacity(providerLiteLLM, 20000); got.Provider != providerLiteLLM {
 		t.Errorf("litellm@20000 = %q, want litellm", got.Provider)
 	}
@@ -81,6 +89,7 @@ func TestRouteWithCapacityWithinCapacity(t *testing.T) {
 	if got := r.RouteWithCapacity(providerOllama, 0); got.Provider != providerOllama {
 		t.Errorf("ollama@0 = %q, want ollama", got.Provider)
 	}
+
 	if got := r.RouteWithCapacity(providerOllama, -5); got.Provider != providerOllama {
 		t.Errorf("ollama@-5 = %q, want ollama", got.Provider)
 	}
@@ -96,6 +105,7 @@ func TestRouteWithCapacityOverLimit(t *testing.T) {
 	if got.Provider != providerHeavy || !got.Async {
 		t.Errorf("ollama@2001 = %+v, want heavy async", got)
 	}
+
 	if got.Model != c.HeavyModel {
 		t.Errorf("model = %q, want %q", got.Model, c.HeavyModel)
 	}
@@ -107,11 +117,13 @@ func TestRouteWithCapacityOverLimit(t *testing.T) {
 
 	// Кастомная ёмкость из конфига.
 	c.OllamaMaxTokens = 100
+
 	r = New(c)
 	if got := r.RouteWithCapacity(providerOllama, 101); got.Provider != providerHeavy {
 		t.Errorf("custom capacity: ollama@101 = %q, want heavy",
 			got.Provider)
 	}
+
 	if got := r.RouteWithCapacity(providerOllama, 100); got.Provider != providerOllama {
 		t.Errorf("custom capacity: ollama@100 = %q, want ollama",
 			got.Provider)
@@ -141,6 +153,7 @@ func TestRouteWithVisionWithinLimit(t *testing.T) {
 	if got := r.RouteWithVision(providerOllama, 999); got.Provider != providerOllama {
 		t.Errorf("ollama@999 = %q, want ollama", got.Provider)
 	}
+
 	if got := r.RouteWithVision(providerLiteLLM, 1000); got.Provider != providerLiteLLM {
 		t.Errorf("litellm@1000 = %q, want litellm", got.Provider)
 	}
@@ -164,6 +177,7 @@ func TestRouteWithVisionOverLimit(t *testing.T) {
 	if got.Provider != providerHeavy || !got.Async {
 		t.Errorf("ollama@1001 = %+v, want heavy async", got)
 	}
+
 	if got.Model != c.HeavyModel {
 		t.Errorf("model = %q, want %q", got.Model, c.HeavyModel)
 	}
@@ -175,6 +189,7 @@ func TestRouteWithVisionOverLimit(t *testing.T) {
 
 	// Лимит 0 = не ограничивать (выключенная фича, BC).
 	c.VisionDirectMaxBytes = 0
+
 	r = New(c)
 	if got := r.RouteWithVision(providerOllama, 1<<30); got.Provider != providerOllama {
 		t.Errorf("limit=0: ollama@1G = %q, want ollama", got.Provider)
@@ -192,6 +207,7 @@ func TestRouteWithVideoWithinLimit(t *testing.T) {
 	if got := r.RouteWithVideo(providerOllama, 30, true); got.Provider != providerOllama {
 		t.Errorf("ollama@30s = %q, want ollama", got.Provider)
 	}
+
 	if got := r.RouteWithVideo(providerLiteLLM, 10, true); got.Provider != providerLiteLLM {
 		t.Errorf("litellm@10s = %q, want litellm", got.Provider)
 	}
@@ -213,6 +229,7 @@ func TestRouteWithVideoOverLimit(t *testing.T) {
 	if got.Provider != providerHeavy || !got.Async {
 		t.Errorf("litellm@30.1s = %+v, want heavy async", got)
 	}
+
 	if got.Model != c.HeavyModel {
 		t.Errorf("model = %q, want %q", got.Model, c.HeavyModel)
 	}

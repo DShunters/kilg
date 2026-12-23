@@ -20,6 +20,7 @@ func testConfig(url, model string) config.Config {
 	cfg.HeavyModel = model
 	cfg.HeavyIdle = 5 * time.Second
 	cfg.HeavyTimeout = 10 * time.Second
+
 	return cfg
 }
 
@@ -28,6 +29,7 @@ func TestNameAndModel(t *testing.T) {
 	if client.Name() != "heavy" {
 		t.Errorf("name = %q", client.Name())
 	}
+
 	if client.Model() != heavyModel {
 		t.Errorf("model = %q", client.Model())
 	}
@@ -39,6 +41,7 @@ func TestCompleteSyncDelegates(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			var body map[string]any
+
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			gotModel, _ = body["model"].(string)
 			_, _ = w.Write([]byte(`{
@@ -62,9 +65,11 @@ func TestCompleteSyncDelegates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CompleteSync: %v", err)
 	}
+
 	if gotModel != heavyModel {
 		t.Errorf("upstream model = %q", gotModel)
 	}
+
 	if len(resp.Choices) != 1 {
 		t.Errorf("choices = %d", len(resp.Choices))
 	}
@@ -81,21 +86,25 @@ func TestCompleteErrorPropagates(t *testing.T) {
 	client := New(testConfig(srv.URL, heavyModel))
 
 	events := make(chan providers.ProviderEvent, 4)
+
 	err := client.Complete(context.Background(),
 		&providers.ChatRequest{Model: heavyModel}, events)
 	if err == nil {
 		t.Fatal("expected error")
 	}
+
 	if providers.IsRetryable(err) {
 		t.Error("401 must be non-retryable")
 	}
 
 	var gotError bool
+
 	for ev := range events {
 		if ev.Type == providers.EventError {
 			gotError = true
 		}
 	}
+
 	if !gotError {
 		t.Error("expected error event")
 	}

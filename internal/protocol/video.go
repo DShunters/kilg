@@ -85,7 +85,6 @@ func ScanVideo(messages []ChatMessage) VideoScan {
 			}
 
 			payload, err := dataURLPayload(url)
-
 			if err != nil {
 				continue
 			}

@@ -81,12 +81,15 @@ func TestRewriteDialerParsesMultipleRules(t *testing.T) {
 	if !ok {
 		t.Fatal("dialer type mismatch")
 	}
+
 	if rd.rules["a:1"] != "b:2" {
 		t.Errorf("rules a:1 = %q", rd.rules["a:1"])
 	}
+
 	if rd.rules["c:3"] != "d:4" {
 		t.Errorf("rules c:3 = %q", rd.rules["c:3"])
 	}
+
 	if len(rd.rules) != 2 {
 		t.Errorf("rules = %v, want 2 entries", rd.rules)
 	}
@@ -95,15 +98,18 @@ func TestRewriteDialerParsesMultipleRules(t *testing.T) {
 func TestApplyRewrite(t *testing.T) {
 	cfg := sarama.NewConfig()
 	applyRewrite(cfg, "")
+
 	if cfg.Net.Proxy.Enable {
 		t.Error("empty spec must not enable proxy")
 	}
 
 	cfg2 := sarama.NewConfig()
 	applyRewrite(cfg2, "a:1=b:2")
+
 	if !cfg2.Net.Proxy.Enable {
 		t.Error("non-empty spec must enable proxy")
 	}
+
 	if cfg2.Net.Proxy.Dialer == nil {
 		t.Error("dialer must be set")
 	}
@@ -123,6 +129,7 @@ func TestTopicsAll(t *testing.T) {
 	if len(all) != 5 {
 		t.Fatalf("topics = %d, want 5", len(all))
 	}
+
 	want := []string{
 		"llm.requests", "llm.events", "llm.completed", "llm.failed",
 		"llm.dlq",

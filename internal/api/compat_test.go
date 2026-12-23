@@ -66,10 +66,12 @@ func TestErrorFormatStatusMapping(t *testing.T) {
 			t.Errorf("status %d: type = %q, want %q",
 				tc.status, body.Type, tc.wantType)
 		}
+
 		if body.Code == nil || *body.Code != tc.wantCode {
 			t.Errorf("status %d: code = %v, want %q",
 				tc.status, body.Code, tc.wantCode)
 		}
+
 		if body.Message != "boom" {
 			t.Errorf("status %d: message = %q", tc.status, body.Message)
 		}
@@ -103,6 +105,7 @@ func TestWriteProviderErrorMapping(t *testing.T) {
 	if body.Code == nil || *body.Code != "model_not_found" {
 		t.Errorf("code = %v", body.Code)
 	}
+
 	if body.Param == nil || *body.Param != "model" {
 		t.Errorf("param = %v", body.Param)
 	}
@@ -137,6 +140,7 @@ func TestWriteProviderErrorRetryable(t *testing.T) {
 	if rec2.Code != http.StatusTooManyRequests {
 		t.Errorf("429: code = %d", rec2.Code)
 	}
+
 	if got := rec2.Header().Get("Retry-After"); got != "30" {
 		t.Errorf("Retry-After = %q", got)
 	}
@@ -148,6 +152,7 @@ func TestWriteProviderErrorRetryable(t *testing.T) {
 	if rec3.Code != http.StatusBadGateway {
 		t.Errorf("generic: code = %d", rec3.Code)
 	}
+
 	if got := decodeAPIError(t, rec3); got.Type != protocol.ErrTypeUpstream {
 		t.Errorf("generic type = %q", got.Type)
 	}
@@ -231,6 +236,7 @@ func TestHandleChatValidationErrors(t *testing.T) {
 			if body.Type != protocol.ErrTypeInvalidRequest {
 				t.Errorf("type = %q", body.Type)
 			}
+
 			if body.Param == nil || *body.Param != tc.wantParam {
 				t.Errorf("param = %v, want %q",
 					body.Param, tc.wantParam)
@@ -271,6 +277,7 @@ func (p *capturingProvider) Complete(
 	events chan<- providers.ProviderEvent,
 ) error {
 	p.lastReq = req
+
 	return p.fakeStreamProvider.Complete(
 		context.Background(), req, events,
 	)
@@ -409,6 +416,7 @@ func assertRound2(
 	if !strings.Contains(extra2, `"tool_call_id"`) {
 		t.Errorf("tool_call_id lost in round2: %s", extra2)
 	}
+
 	if !strings.Contains(extra2, `"tool"`) {
 		t.Errorf("tool message lost in round2: %s", extra2)
 	}

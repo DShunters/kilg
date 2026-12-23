@@ -67,6 +67,7 @@ func TestTLSConfigDisabledByDefault(t *testing.T) {
 	if err := (TLSConfig{}).apply(cfg); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
+
 	if cfg.Net.TLS.Enable {
 		t.Error("TLS must stay disabled for zero-value config")
 	}
@@ -82,13 +83,16 @@ func TestTLSConfigEnabledInsecure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}
+
 	if !cfg.Net.TLS.Enable {
 		t.Fatal("TLS must be enabled")
 	}
+
 	if cfg.Net.TLS.Config == nil ||
 		!cfg.Net.TLS.Config.InsecureSkipVerify {
 		t.Error("InsecureSkipVerify must be propagated")
 	}
+
 	if cfg.Net.TLS.Config.MinVersion < tls12 {
 		t.Error("MinVersion must be at least TLS 1.2")
 	}
@@ -102,6 +106,7 @@ func TestTLSConfigServerName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
+
 	if tc.ServerName != testServerName {
 		t.Errorf("ServerName = %q", tc.ServerName)
 	}
@@ -137,6 +142,7 @@ func TestTLSConfigValidCAFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
+
 	if tc.RootCAs == nil {
 		t.Fatal("RootCAs must be set from CA file")
 	}
@@ -151,6 +157,7 @@ func TestProducerSaramaConfigMaxMessageBytes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("config: %v", err)
 	}
+
 	if cfg.Producer.MaxMessageBytes != 1048576 {
 		t.Errorf("MaxMessageBytes = %d, want sarama default 1048576",
 			cfg.Producer.MaxMessageBytes)
@@ -161,6 +168,7 @@ func TestProducerSaramaConfigMaxMessageBytes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("config: %v", err)
 	}
+
 	if cfg.Producer.MaxMessageBytes != 10<<20 {
 		t.Errorf("MaxMessageBytes = %d, want 10485760",
 			cfg.Producer.MaxMessageBytes)
@@ -178,9 +186,11 @@ func TestProducerSaramaConfigTLS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("config: %v", err)
 	}
+
 	if !cfg.Net.TLS.Enable {
 		t.Fatal("TLS must be enabled")
 	}
+
 	if cfg.Net.TLS.Config.ServerName != testServerName {
 		t.Errorf("ServerName = %q", cfg.Net.TLS.Config.ServerName)
 	}
@@ -232,10 +242,12 @@ func TestProducerSaramaConfigRequestTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("config: %v", err)
 	}
+
 	if cfg.Producer.Timeout != 30*time.Second {
 		t.Errorf("Producer.Timeout = %v, want 30s default",
 			cfg.Producer.Timeout)
 	}
+
 	if cfg.Net.WriteTimeout != 30*time.Second {
 		t.Errorf("Net.WriteTimeout = %v, want 30s default",
 			cfg.Net.WriteTimeout)
@@ -246,12 +258,15 @@ func TestProducerSaramaConfigRequestTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("config: %v", err)
 	}
+
 	if cfg.Producer.Timeout != 5*time.Minute {
 		t.Errorf("Producer.Timeout = %v, want 5m", cfg.Producer.Timeout)
 	}
+
 	if cfg.Net.ReadTimeout != 5*time.Minute {
 		t.Errorf("Net.ReadTimeout = %v, want 5m", cfg.Net.ReadTimeout)
 	}
+
 	if cfg.Net.WriteTimeout != 5*time.Minute {
 		t.Errorf("Net.WriteTimeout = %v, want 5m",
 			cfg.Net.WriteTimeout)

@@ -16,9 +16,11 @@ func TestErrorBodyResponse(t *testing.T) {
 	if resp.Error.Message != "boom" {
 		t.Errorf("message = %q", resp.Error.Message)
 	}
+
 	if resp.Error.Type != ErrTypeInvalidRequest {
 		t.Errorf("type = %q", resp.Error.Type)
 	}
+
 	if resp.Error.Param == nil || *resp.Error.Param != respParamModel {
 		t.Errorf("param = %v", resp.Error.Param)
 	}

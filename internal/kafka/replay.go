@@ -72,25 +72,33 @@ func (r *ReplayReader) ReadAll(ctx context.Context, key string) ([]Record, error
 		return nil, fmt.Errorf("replay partitions: %w", err)
 	}
 
-	var mu sync.Mutex
-	var out []Record
-	var wg sync.WaitGroup
+	var (
+		mu  sync.Mutex
+		out []Record
+		wg  sync.WaitGroup
+	)
 
 	for _, p := range partitions {
 		p := p
+
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+
 			recs, err := r.readPartition(ctx, client, p, key)
 			if err != nil {
 				return
 			}
+
 			mu.Lock()
+
 			out = append(out, recs...)
 			mu.Unlock()
 		}()
 	}
+
 	wg.Wait()
+
 	return out, nil
 }
 
@@ -99,6 +107,7 @@ func (r *ReplayReader) readPartition(ctx context.Context, client sarama.Client, 
 	if err != nil {
 		return nil, err
 	}
+
 	end, err := client.GetOffset(r.topic, partition, sarama.OffsetNewest)
 	if err != nil {
 		return nil, err
@@ -106,6 +115,7 @@ func (r *ReplayReader) readPartition(ctx context.Context, client sarama.Client, 
 
 	cfg := sarama.NewConfig()
 	cfg.Consumer.Offsets.Initial = sarama.OffsetOldest
+
 	consumer, err := sarama.NewConsumerFromClient(client)
 	if err != nil {
 		return nil, err
@@ -122,8 +132,10 @@ func (r *ReplayReader) readPartition(ctx context.Context, client sarama.Client, 
 	// Short idle timeout: once we stop receiving messages while still below
 	// the end offset, the partition is caught up.
 	idle := 300 * time.Millisecond
+
 	timeout := time.NewTimer(idle)
 	defer timeout.Stop()
+
 	for begin < end {
 		select {
 		case <-ctx.Done():
@@ -135,8 +147,11 @@ func (r *ReplayReader) readPartition(ctx context.Context, client sarama.Client, 
 			if !ok {
 				return out, nil
 			}
+
 			begin = msg.Offset + 1
+
 			timeout.Reset(idle)
+
 			if string(msg.Key) == key {
 				out = append(out, Record{
 					Topic:     msg.Topic,
@@ -148,5 +163,6 @@ func (r *ReplayReader) readPartition(ctx context.Context, client sarama.Client, 
 			}
 		}
 	}
+
 	return out, nil
 }

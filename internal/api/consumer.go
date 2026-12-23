@@ -28,6 +28,7 @@ func (s *Server) RunEventConsumer(
 				"bad event record",
 				"err", err,
 			)
+
 			return nil
 		}
 

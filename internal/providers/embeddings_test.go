@@ -39,6 +39,7 @@ func TestEmbedderOf(t *testing.T) {
 	if !ok {
 		t.Fatal("ollama should implement Embedder")
 	}
+
 	if emb == nil {
 		t.Fatal("nil embedder")
 	}
@@ -70,7 +71,6 @@ func TestOllamaEmbeddingsAdapter(t *testing.T) {
 			Model: "nomic",
 			Input: json.RawMessage(`"hello"`),
 		})
-
 	if err != nil {
 		t.Fatalf("Embeddings: %v", err)
 	}
@@ -78,6 +78,7 @@ func TestOllamaEmbeddingsAdapter(t *testing.T) {
 	if resp.Object != "list" || resp.Model != "nomic" {
 		t.Errorf("shape: %+v", resp)
 	}
+
 	if len(resp.Data) != 1 || resp.Data[0].Object != "embedding" {
 		t.Fatalf("data: %+v", resp.Data)
 	}
@@ -99,9 +100,11 @@ func assertEmbedVector(
 	); err != nil {
 		t.Fatalf("embedding: %v", err)
 	}
+
 	if len(vec) != 2 || vec[0] != wantFirst {
 		t.Errorf("vector: %v", vec)
 	}
+
 	if resp.Usage == nil || resp.Usage.PromptTokens != 9 {
 		t.Errorf("usage: %+v", resp.Usage)
 	}
@@ -138,12 +141,14 @@ func TestOllamaEmbeddingsBase64AndDimensions(t *testing.T) {
 	); err != nil {
 		t.Fatalf("embedding should be string: %v", err)
 	}
+
 	if embStr == "" {
 		t.Error("empty base64")
 	}
 
 	// dimensions=2 → усечение.
 	dim := 2
+
 	resp2, err := oc.Embeddings(context.Background(),
 		&protocol.EmbeddingsRequest{
 			Model:      "m",
@@ -158,6 +163,7 @@ func TestOllamaEmbeddingsBase64AndDimensions(t *testing.T) {
 	if err := json.Unmarshal(resp2.Data[0].Embedding, &vec); err != nil {
 		t.Fatalf("embedding: %v", err)
 	}
+
 	if len(vec) != 2 || vec[0] != 0.1 || vec[1] != 0.2 {
 		t.Errorf("truncation failed: %v", vec)
 	}

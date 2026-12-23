@@ -156,6 +156,7 @@ func TestLagExporterScrapeOnce(t *testing.T) {
 	if got["0"] != 5 {
 		t.Errorf("lag partition 0 = %v, want 5", got["0"])
 	}
+
 	if got["1"] != 0 {
 		t.Errorf("lag partition 1 = %v, want 0", got["1"])
 	}

@@ -22,15 +22,18 @@ type rewriteDialer struct {
 // "advertised=actual" pairs.
 func NewRewriteDialer(spec string, timeout time.Duration) proxy.Dialer {
 	rules := map[string]string{}
+
 	for _, pair := range strings.Split(spec, ",") {
 		pair = strings.TrimSpace(pair)
 		if pair == "" {
 			continue
 		}
+
 		if i := strings.Index(pair, "="); i > 0 {
 			rules[pair[:i]] = pair[i+1:]
 		}
 	}
+
 	return &rewriteDialer{
 		inner: &net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second},
 		rules: rules,
@@ -41,6 +44,7 @@ func (d *rewriteDialer) Dial(network, addr string) (net.Conn, error) {
 	if actual, ok := d.rules[addr]; ok {
 		addr = actual
 	}
+
 	return d.inner.Dial(network, addr)
 }
 
@@ -49,6 +53,7 @@ func (d *rewriteDialer) DialContext(ctx context.Context, network, addr string) (
 	if actual, ok := d.rules[addr]; ok {
 		addr = actual
 	}
+
 	return d.inner.DialContext(ctx, network, addr)
 }
 
@@ -58,6 +63,7 @@ func applyRewrite(cfg *sarama.Config, spec string) {
 	if spec == "" {
 		return
 	}
+
 	cfg.Net.Proxy.Enable = true
 	cfg.Net.Proxy.Dialer = NewRewriteDialer(spec, cfg.Net.DialTimeout)
 }

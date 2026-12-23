@@ -17,6 +17,7 @@ func testConfig(url, model string) config.Config {
 	cfg.LiteLLMURL = url
 	cfg.LiteLLMModel = model
 	cfg.LiteLLMTimeout = 10 * time.Second
+
 	return cfg
 }
 
@@ -25,6 +26,7 @@ func TestNameAndModel(t *testing.T) {
 	if client.Name() != "litellm" {
 		t.Errorf("name = %q", client.Name())
 	}
+
 	if client.Model() != "gemma-4" {
 		t.Errorf("model = %q", client.Model())
 	}
@@ -47,6 +49,7 @@ func TestCompleteNonStreamingConvertsToChunks(t *testing.T) {
 	client := New(testConfig(srv.URL, "gemma-4"))
 
 	events := make(chan providers.ProviderEvent, 8)
+
 	err := client.Complete(context.Background(),
 		&providers.ChatRequest{Model: "gemma-4", Stream: false},
 		events)
@@ -55,6 +58,7 @@ func TestCompleteNonStreamingConvertsToChunks(t *testing.T) {
 	}
 
 	var raws []string
+
 	done := false
 
 	for ev := range events {
@@ -71,9 +75,11 @@ func TestCompleteNonStreamingConvertsToChunks(t *testing.T) {
 	if !done {
 		t.Error("expected done event")
 	}
+
 	if len(raws) != 2 {
 		t.Fatalf("raw events = %d, want 2", len(raws))
 	}
+
 	if !strings.Contains(raws[0], "lite answer") {
 		t.Errorf("content chunk = %q", raws[0])
 	}

@@ -14,6 +14,7 @@ func TestClusterInfoNoBrokers(t *testing.T) {
 	if err == nil {
 		t.Fatal("want error for empty brokers")
 	}
+
 	if !strings.Contains(err.Error(), "not configured") {
 		t.Errorf("err = %v", err)
 	}
@@ -34,6 +35,7 @@ func TestClusterInfoUnreachable(t *testing.T) {
 	if err == nil {
 		t.Fatal("want error for unreachable broker")
 	}
+
 	if elapsed > 5*time.Second {
 		t.Errorf("probe took %v — timeout not respected", elapsed)
 	}
@@ -50,6 +52,7 @@ func TestClusterInfoBadTLS(t *testing.T) {
 	if err == nil {
 		t.Fatal("want error for bad CA file")
 	}
+
 	if !strings.Contains(err.Error(), "tls") {
 		t.Errorf("err = %v, want tls context", err)
 	}

@@ -90,6 +90,7 @@ func FloatsToRaw(vec []float64) (json.RawMessage, error) {
 // little-endian) — формат OpenAI encoding_format=base64.
 func EncodeEmbeddingBase64(vec []float64) (string, error) {
 	buf := make([]byte, 0, len(vec)*4)
+
 	var scratch [4]byte
 
 	for _, v := range vec {

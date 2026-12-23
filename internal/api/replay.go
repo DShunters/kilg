@@ -19,31 +19,40 @@ func (s *Server) replayFrom(ctx context.Context, requestID, afterSeq string, w h
 	if afterSeq != "" {
 		after = parseSequence(afterSeq)
 	}
+
 	recs, err := s.replay.ReadAll(ctx, requestID)
 	if err != nil {
 		return after, false, err
 	}
+
 	last := after
+
 	for _, rec := range recs {
 		var ev protocol.Event
 		if json.Unmarshal(rec.Value, &ev) != nil {
 			continue
 		}
+
 		if ev.Sequence <= after {
 			continue
 		}
+
 		s.metrics.ReplayedEvents.Inc()
+
 		if err := s.writeEvent(w, flusher, ev); err != nil {
 			return last, false, err
 		}
+
 		if ev.Sequence > last {
 			last = ev.Sequence
 		}
+
 		if isTerminal(ev.Type) {
 			_ = streaming.WriteDone(w, flusher)
 			return last, true, nil
 		}
 	}
+
 	return last, false, nil
 }
 
@@ -60,9 +69,11 @@ func parseSequence(s string) uint64 {
 	if i := strings.LastIndex(s, "-"); i >= 0 {
 		s = s[i+1:]
 	}
+
 	n, err := strconv.ParseUint(s, 10, 64)
 	if err != nil {
 		return 0
 	}
+
 	return n
 }

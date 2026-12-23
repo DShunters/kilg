@@ -112,9 +112,11 @@ func TestSettingsGetMasksSecrets(t *testing.T) {
 	if !strings.Contains(body, `"key":"OPENAI_KEY"`) {
 		t.Fatal("OPENAI_KEY field missing")
 	}
+
 	if strings.Contains(body, "MEGASECRET123") {
 		t.Error("secret value leaked in GET response")
 	}
+
 	if !strings.Contains(body, `"set":true`) {
 		t.Error("secret set flag missing")
 	}
@@ -148,6 +150,7 @@ func TestSettingsPutHotApply(t *testing.T) {
 	if !strings.Contains(body, `"hot_applied":["LOG_LEVEL"]`) {
 		t.Errorf("hot_applied missing: %s", body)
 	}
+
 	if len(st.hot) != 1 || st.hot[0] != "LOG_LEVEL=debug" {
 		t.Errorf("ApplyHot calls = %v", st.hot)
 	}
@@ -185,6 +188,7 @@ func TestSettingsPutAtomicValidation(t *testing.T) {
 	if st.envContent(t) != original {
 		t.Errorf("file changed despite errors:\n%s", st.envContent(t))
 	}
+
 	if len(st.hot) != 0 {
 		t.Errorf("ApplyHot called despite errors: %v", st.hot)
 	}
@@ -205,6 +209,7 @@ func TestSettingsPutSecretNoChange(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"skipped":["OPENAI_KEY"]`) {
 		t.Errorf("skipped missing: %s", rec.Body.String())
 	}
+
 	if st.envContent(t) != original {
 		t.Errorf("secret overwritten by empty value:\n%s", st.envContent(t))
 	}
@@ -234,6 +239,7 @@ func TestSettingsPutUnknownKey(t *testing.T) {
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422", rec.Code)
 	}
+
 	if !strings.Contains(rec.Body.String(), "неизвестная настройка") {
 		t.Errorf("error message missing: %s", rec.Body.String())
 	}
@@ -256,6 +262,7 @@ func TestSettingsPutRestartReport(t *testing.T) {
 	if !strings.Contains(body, `"restart_required":["HTTP_ADDR"]`) {
 		t.Errorf("restart_required missing: %s", body)
 	}
+
 	if !strings.Contains(body, `"hot_applied":["LOG_LEVEL","UI_ADMIN_USER"]`) {
 		t.Errorf("hot_applied missing: %s", body)
 	}
@@ -275,6 +282,7 @@ func TestSettingsHotPassword(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("put status = %d", rec.Code)
 	}
+
 	if !strings.Contains(rec.Body.String(), `"hot_applied":["UI_ADMIN_PASSWORD"]`) {
 		t.Errorf("hot_applied missing: %s", rec.Body.String())
 	}
@@ -286,8 +294,10 @@ func TestSettingsHotPassword(t *testing.T) {
 			strings.NewReader(`{"username":"`+user+`","password":"`+pass+`"}`),
 		)
 		req.Header.Set("Content-Type", "application/json")
+
 		r := httptest.NewRecorder()
 		h.ServeHTTP(r, req)
+
 		return r
 	}
 
@@ -302,12 +312,15 @@ func TestSettingsHotPassword(t *testing.T) {
 
 	// Сессия с новым паролем валидна.
 	r := loginReq(testAdmin, "admin777")
+
 	req := httptest.NewRequest(http.MethodGet, "/ui/api/session", nil)
 	for _, c := range r.Result().Cookies() {
 		req.AddCookie(c)
 	}
+
 	srec := httptest.NewRecorder()
 	h.ServeHTTP(srec, req)
+
 	if srec.Code != http.StatusOK {
 		t.Errorf("session: status = %d, want 200", srec.Code)
 	}
@@ -328,6 +341,7 @@ func TestSettingsHotUser(t *testing.T) {
 		strings.NewReader(`{"username":"boss","password":"secret-pass"}`),
 	)
 	req.Header.Set("Content-Type", "application/json")
+
 	r := httptest.NewRecorder()
 	h.ServeHTTP(r, req)
 
@@ -345,6 +359,7 @@ func TestSettingsPutReadOnly(t *testing.T) {
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422", rec.Code)
 	}
+
 	if !strings.Contains(rec.Body.String(), "только для чтения") {
 		t.Errorf("read-only error missing: %s", rec.Body.String())
 	}

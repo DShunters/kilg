@@ -38,6 +38,7 @@ func (r *Router) Route(model string) Route {
 		if m == "" {
 			m = "heavy"
 		}
+
 		return Route{Provider: "heavy", Model: r.cfg.HeavyModel, Async: true}
 	case r.cfg.HeavyModel, strings.ToLower(r.cfg.HeavyModel):
 		return Route{Provider: "heavy", Model: r.cfg.HeavyModel, Async: true}

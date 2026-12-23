@@ -142,6 +142,7 @@ func Marshal(v any) (json.RawMessage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("marshal %T: %w", v, err)
 	}
+
 	return b, nil
 }
 
@@ -151,6 +152,7 @@ func NewEvent(requestID string, sequence uint64, typ string, payload any) (Event
 	if err != nil {
 		return Event{}, err
 	}
+
 	return Event{
 		EventID:   fmt.Sprintf("%s-%010d", requestID, sequence),
 		RequestID: requestID,

@@ -26,8 +26,9 @@ import (
 
 func newTestServer(t *testing.T) (*Server, *kafka.FakeProducer, *kafka.FakeReader) {
 	t.Helper()
+
 	cfg := config.Default()
-	//FIX test
+	// FIX test
 	cfg.DefaultModel = "heavy"
 	prod := kafka.NewFakeProducer()
 	reader := kafka.NewFakeReader()
@@ -44,6 +45,7 @@ func newTestServer(t *testing.T) (*Server, *kafka.FakeProducer, *kafka.FakeReade
 	dispatch := streaming.NewDispatcher(1024)
 	rt := router.New(cfg)
 	srv := NewServer(cfg, prod, topics, rt, jm, dispatch, reader, metrics, testLogger(), nil)
+
 	return srv, prod, reader
 }
 
@@ -51,7 +53,7 @@ func testLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
-// testFlusher wraps ResponseRecorder to implement Flusher
+// testFlusher wraps ResponseRecorder to implement Flusher.
 type testFlusher struct {
 	*httptest.ResponseRecorder
 }
@@ -66,8 +68,10 @@ func TestModelsEndpoint(t *testing.T) {
 	rec := httptest.NewRecorder()
 
 	done := make(chan bool)
+
 	go func() {
 		srv.Handler().ServeHTTP(rec, req)
+
 		done <- true
 	}()
 
@@ -81,10 +85,12 @@ func TestModelsEndpoint(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
+
 	var list protocol.ModelsList
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
+
 	if list.Object != "list" || len(list.Data) == 0 {
 		t.Errorf("unexpected models: %+v", list)
 	}
@@ -96,8 +102,10 @@ func TestGetModel(t *testing.T) {
 	rec := httptest.NewRecorder()
 
 	done := make(chan bool)
+
 	go func() {
 		srv.Handler().ServeHTTP(rec, req)
+
 		done <- true
 	}()
 
@@ -111,10 +119,12 @@ func TestGetModel(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
+
 	var model protocol.ModelInfo
 	if err := json.Unmarshal(rec.Body.Bytes(), &model); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
+
 	if model.ID != "heavy" {
 		t.Errorf("model.ID = %q, want heavy", model.ID)
 	}
@@ -125,6 +135,7 @@ func TestGetModelNotFound(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/v1/models/nonexistent", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", rec.Code)
 	}
@@ -135,6 +146,7 @@ func TestHealthEndpoint(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
@@ -145,6 +157,7 @@ func TestReadyEndpoint(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/ready", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
@@ -215,11 +228,14 @@ func TestChatAsyncEnqueues(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Prefer", "respond-async")
+
 	rec := httptest.NewRecorder()
 
 	done := make(chan bool)
+
 	go func() {
 		srv.Handler().ServeHTTP(rec, req)
+
 		done <- true
 	}()
 
@@ -233,19 +249,24 @@ func TestChatAsyncEnqueues(t *testing.T) {
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("status = %d, want 202, body = %s", rec.Code, rec.Body.String())
 	}
+
 	var accepted protocol.JobAccepted
 	if err := json.Unmarshal(rec.Body.Bytes(), &accepted); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
+
 	if accepted.Status != protocol.StatusQueued {
 		t.Errorf("status = %q", accepted.Status)
 	}
+
 	if len(accepted.ID) != 26 {
 		t.Errorf("id length = %d, want 26", len(accepted.ID))
 	}
+
 	if len(prod.RecordsFor("llm.requests")) != 1 {
 		t.Errorf("request records = %d, want 1", len(prod.RecordsFor("llm.requests")))
 	}
+
 	if len(prod.RecordsFor("llm.events")) != 1 {
 		t.Errorf("event records = %d, want 1", len(prod.RecordsFor("llm.events")))
 	}
@@ -259,23 +280,30 @@ func TestChatIdempotency(t *testing.T) {
 	req1.Header.Set("Content-Type", "application/json")
 	req1.Header.Set("Prefer", "respond-async")
 	req1.Header.Set("Idempotency-Key", "key-1")
+
 	rec1 := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec1, req1)
+
 	var a1 protocol.JobAccepted
+
 	_ = json.Unmarshal(rec1.Body.Bytes(), &a1)
 
 	req2 := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
 	req2.Header.Set("Content-Type", "application/json")
 	req2.Header.Set("Prefer", "respond-async")
 	req2.Header.Set("Idempotency-Key", "key-1")
+
 	rec2 := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec2, req2)
+
 	var a2 protocol.JobAccepted
+
 	_ = json.Unmarshal(rec2.Body.Bytes(), &a2)
 
 	if a1.ID != a2.ID {
 		t.Errorf("idempotency failed: %q vs %q", a1.ID, a2.ID)
 	}
+
 	if len(prod.RecordsFor("llm.requests")) != 1 {
 		t.Errorf("request records = %d, want 1 (idempotent)", len(prod.RecordsFor("llm.requests")))
 	}
@@ -284,19 +312,23 @@ func TestChatIdempotency(t *testing.T) {
 func TestJobEventsReplay(t *testing.T) {
 	srv, _, reader := newTestServer(t)
 	recs := []kafka.Record{}
+
 	for i := uint64(1); i <= 3; i++ {
 		ev, _ := protocol.NewEvent("REQX", i, protocol.TypeRawSSE, protocol.RawSSEPayload{Data: `{"choices":[{"delta":{"content":"c` + itoa(i) + `"}}]}`})
 		b, _ := json.Marshal(ev)
 		recs = append(recs, kafka.Record{Key: []byte("REQX"), Value: b})
 	}
+
 	reader.SetRecords("REQX", recs)
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/jobs/REQX/events", nil)
 	rec := httptest.NewRecorder()
 
 	done := make(chan bool)
+
 	go func() {
 		srv.Handler().ServeHTTP(rec, req)
+
 		done <- true
 	}()
 
@@ -320,6 +352,7 @@ func TestJobEventsReplay(t *testing.T) {
 	if !strings.Contains(body, "c1") || !strings.Contains(body, "c3") {
 		t.Errorf("replay missing events, body = %q", body)
 	}
+
 	if !strings.Contains(body, "[DONE]") {
 		t.Errorf("replay missing [DONE], body = %q", body)
 	}
@@ -373,6 +406,7 @@ func TestJobGet(t *testing.T) {
 	if jobInfo.ID != "testjob" {
 		t.Errorf("job.ID = %q, want testjob", jobInfo.ID)
 	}
+
 	if jobInfo.Status != protocol.StatusRunning {
 		t.Errorf("job.Status = %q, want running", jobInfo.Status)
 	}
@@ -383,6 +417,7 @@ func TestJobNotFound(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/v1/jobs/UNKNOWN", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404, body = %s", rec.Code, rec.Body.String())
 	}
@@ -417,6 +452,7 @@ func TestCancelJob(t *testing.T) {
 	if !ok {
 		t.Fatal("job not found after cancel")
 	}
+
 	if j.Status != protocol.StatusCancelled {
 		t.Errorf("job status = %q, want cancelled", j.Status)
 	}
@@ -455,14 +491,17 @@ func TestAuthEnforced(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401", rec.Code)
 	}
 
 	req2 := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
 	req2.Header.Set("Authorization", "Bearer secret")
+
 	rec2 := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec2, req2)
+
 	if rec2.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec2.Code)
 	}
@@ -489,6 +528,7 @@ func TestAuthPublicEndpoints(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, endpoint, nil)
 			rec := httptest.NewRecorder()
 			srv.Handler().ServeHTTP(rec, req)
+
 			if rec.Code == http.StatusUnauthorized {
 				t.Errorf("endpoint %s should be public but got 401", endpoint)
 			}
@@ -502,6 +542,7 @@ func TestAuthProtectsMetrics(t *testing.T) {
 	newSrv := func(keys []string) *Server {
 		cfg := config.Default()
 		cfg.APIKeys = keys
+
 		return NewServer(
 			cfg,
 			kafka.NewFakeProducer(),
@@ -525,14 +566,17 @@ func TestAuthProtectsMetrics(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("no token: status = %d, want 401", rec.Code)
 	}
 
 	req2 := httptest.NewRequest(http.MethodGet, "/metrics", nil)
 	req2.Header.Set("Authorization", "Bearer "+authSecret)
+
 	rec2 := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec2, req2)
+
 	if rec2.Code != http.StatusOK {
 		t.Errorf("with token: status = %d, want 200", rec2.Code)
 	}
@@ -543,6 +587,7 @@ func TestAuthProtectsMetrics(t *testing.T) {
 	req3 := httptest.NewRequest(http.MethodGet, "/metrics", nil)
 	rec3 := httptest.NewRecorder()
 	srv2.Handler().ServeHTTP(rec3, req3)
+
 	if rec3.Code != http.StatusOK {
 		t.Errorf("no keys: status = %d, want 200", rec3.Code)
 	}
@@ -642,8 +687,10 @@ func TestCompletionMessagesAlias(t *testing.T) {
 	rec := httptest.NewRecorder()
 
 	done := make(chan bool)
+
 	go func() {
 		srv.Handler().ServeHTTP(rec, req)
+
 		done <- true
 	}()
 
@@ -662,21 +709,26 @@ func TestReplayFromWithLastEventID(t *testing.T) {
 	srv, _, reader := newTestServer(t)
 
 	recs := []kafka.Record{}
+
 	for i := uint64(1); i <= 5; i++ {
 		ev, _ := protocol.NewEvent("REPLAY1", i, protocol.TypeRawSSE,
 			protocol.RawSSEPayload{Data: `{"seq":` + itoa(i) + `}`})
 		b, _ := json.Marshal(ev)
 		recs = append(recs, kafka.Record{Key: []byte("REPLAY1"), Value: b})
 	}
+
 	reader.SetRecords("REPLAY1", recs)
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/jobs/REPLAY1/events", nil)
 	req.Header.Set("Last-Event-ID", "REPLAY1-0000000002")
+
 	rec := httptest.NewRecorder()
 
 	done := make(chan bool)
+
 	go func() {
 		srv.Handler().ServeHTTP(rec, req)
+
 		done <- true
 	}()
 
@@ -690,6 +742,7 @@ func TestReplayFromWithLastEventID(t *testing.T) {
 	if strings.Contains(body, `"seq":1`) || strings.Contains(body, `"seq":2`) {
 		t.Errorf("replay included already-sent events")
 	}
+
 	if !strings.Contains(body, `"seq":3`) {
 		t.Errorf("replay missing event 3")
 	}
@@ -745,6 +798,7 @@ func TestJobRecoveryFromKafka(t *testing.T) {
 	if jobInfo.Status != protocol.StatusCompleted {
 		t.Errorf("status = %q, want completed", jobInfo.Status)
 	}
+
 	if jobInfo.Sequence != 2 {
 		t.Errorf("sequence = %d, want 2", jobInfo.Sequence)
 	}
@@ -759,6 +813,7 @@ func TestIdempotencyKeyReuse(t *testing.T) {
 	req1.Header.Set("Content-Type", "application/json")
 	req1.Header.Set("Prefer", "respond-async")
 	req1.Header.Set("Idempotency-Key", "unique-key-123")
+
 	rec1 := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec1, req1)
 
@@ -769,6 +824,7 @@ func TestIdempotencyKeyReuse(t *testing.T) {
 	req2.Header.Set("Content-Type", "application/json")
 	req2.Header.Set("Prefer", "respond-async")
 	req2.Header.Set("Idempotency-Key", "unique-key-123")
+
 	rec2 := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec2, req2)
 
@@ -899,6 +955,7 @@ func TestIsAsyncHeader(t *testing.T) {
 	for _, tt := range tests {
 		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 		req.Header.Set("Prefer", tt.header)
+
 		got := isAsync(req)
 		if got != tt.want {
 			t.Errorf("isAsync with Prefer=%q = %v, want %v", tt.header, got, tt.want)
@@ -948,9 +1005,11 @@ func TestJobInfoConversion(t *testing.T) {
 	if info.ID != "test123" {
 		t.Errorf("ID = %q", info.ID)
 	}
+
 	if info.Status != protocol.StatusCompleted {
 		t.Errorf("Status = %q", info.Status)
 	}
+
 	if info.Sequence != 42 {
 		t.Errorf("Sequence = %d", info.Sequence)
 	}
@@ -964,6 +1023,7 @@ func TestJobInfoConversion(t *testing.T) {
 	// (zero-time → omitempty).
 	pending := *job
 	pending.Status = protocol.StatusRunning
+
 	pending.CompletedAt = time.Time{}
 	if got := jobInfo(&pending); got.CompletedAt != "" {
 		t.Errorf("CompletedAt = %q, want empty for running job", got.CompletedAt)
@@ -1020,6 +1080,7 @@ func TestWriteEventTypes(t *testing.T) {
 func TestTerminalChunkFormatting(t *testing.T) {
 	ev1, _ := protocol.NewEvent("REQ1", 1, protocol.TypeCompleted,
 		protocol.CompletedPayload{FinishReason: "length"})
+
 	chunk1 := terminalChunk(ev1)
 	if !strings.Contains(chunk1, `"finish_reason":"length"`) {
 		t.Errorf("completed chunk = %q", chunk1)
@@ -1027,6 +1088,7 @@ func TestTerminalChunkFormatting(t *testing.T) {
 
 	ev2, _ := protocol.NewEvent("REQ2", 1, protocol.TypeFailed,
 		protocol.FailedPayload{Error: "timeout"})
+
 	chunk2 := terminalChunk(ev2)
 	if !strings.Contains(chunk2, "timeout") {
 		t.Errorf("failed chunk = %q", chunk2)
@@ -1040,6 +1102,7 @@ func TestMetaChunkFormatting(t *testing.T) {
 	if !strings.Contains(chunk, `"type":"heartbeat"`) {
 		t.Errorf("missing type in chunk: %q", chunk)
 	}
+
 	if !strings.Contains(chunk, `"sequence":42`) {
 		t.Errorf("missing sequence in chunk: %q", chunk)
 	}
@@ -1110,6 +1173,7 @@ func TestAuthExtraUISession(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("no auth: status = %d, want 401", rec.Code)
 	}
@@ -1117,8 +1181,10 @@ func TestAuthExtraUISession(t *testing.T) {
 	// С UI-сессией — 200.
 	req2 := httptest.NewRequest(http.MethodGet, "/metrics", nil)
 	req2.Header.Set("X-UI-Session", "1")
+
 	rec2 := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec2, req2)
+
 	if rec2.Code != http.StatusOK {
 		t.Fatalf("ui session: status = %d, want 200", rec2.Code)
 	}
@@ -1126,8 +1192,10 @@ func TestAuthExtraUISession(t *testing.T) {
 	// С API_KEYS — 200 (как прежде).
 	req3 := httptest.NewRequest(http.MethodGet, "/metrics", nil)
 	req3.Header.Set("Authorization", "Bearer secret")
+
 	rec3 := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec3, req3)
+
 	if rec3.Code != http.StatusOK {
 		t.Fatalf("api key: status = %d, want 200", rec3.Code)
 	}
@@ -1189,6 +1257,7 @@ func TestModelsProviderContext(t *testing.T) {
 			t.Errorf("model %q not found", c.id)
 			continue
 		}
+
 		if m.Provider != c.prov || m.ContextLength != c.ctxLen {
 			t.Errorf("model %q: provider=%q ctx=%d, want %q/%d",
 				c.id, m.Provider, m.ContextLength, c.prov, c.ctxLen)
@@ -1227,6 +1296,7 @@ func TestDirectJobCompletedAt(t *testing.T) {
 		http.MethodPost, "/v1/chat/completions", strings.NewReader(body),
 	)
 	req.Header.Set("Content-Type", "application/json")
+
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 

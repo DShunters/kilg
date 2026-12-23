@@ -22,7 +22,7 @@ import (
 // @Failure 400 {object} protocol.APIErrorResponse
 // @Failure 502 {object} protocol.APIErrorResponse
 // @Security BearerAuth
-// @Router /v1/embeddings [post]
+// @Router /v1/embeddings [post].
 func (s *Server) handleEmbeddings(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -58,6 +58,7 @@ func (s *Server) handleEmbeddings(
 			http.StatusBadGateway,
 			"ollama provider not configured",
 		)
+
 		return
 	}
 
@@ -68,6 +69,7 @@ func (s *Server) handleEmbeddings(
 			http.StatusBadGateway,
 			"ollama provider does not support embeddings",
 		)
+
 		return
 	}
 

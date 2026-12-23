@@ -58,7 +58,9 @@ func (p *fakeStreamProvider) Complete(
 	for _, ev := range p.events {
 		events <- ev
 	}
+
 	close(events)
+
 	return p.err
 }
 
@@ -86,6 +88,7 @@ func newTestServerWithProviders(
 
 func embeddingsServer(t *testing.T, status int, body string) *httptest.Server {
 	t.Helper()
+
 	return httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(status)
@@ -95,6 +98,7 @@ func embeddingsServer(t *testing.T, status int, body string) *httptest.Server {
 
 func serverWithOllama(t *testing.T, url string) *Server {
 	t.Helper()
+
 	cfg := config.Default()
 	cfg.OllamaURL = url
 	cfg.OllamaEmbedModel = "nomic-embed-text:latest"
@@ -102,6 +106,7 @@ func serverWithOllama(t *testing.T, url string) *Server {
 	srv := newTestServerWithProviders(t, map[string]providers.Provider{
 		"ollama": ollama.New(cfg),
 	})
+
 	return srv
 }
 
@@ -146,6 +151,7 @@ func TestEmbeddingsStringInput(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
+
 	if resp.Object != embeddingsObject || len(resp.Data) != 1 {
 		t.Errorf("resp = %+v", resp)
 	}
@@ -176,6 +182,7 @@ func TestEmbeddingsArrayInput(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
+
 	if len(resp.Data) != 3 {
 		t.Errorf("data = %d, want 3", len(resp.Data))
 	}
@@ -229,6 +236,7 @@ func TestChatDefaultModelAsync(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost,
 		"/v1/chat/completions", strings.NewReader(body))
 	req.Header.Set("Prefer", "respond-async")
+
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 
@@ -243,6 +251,7 @@ func TestChatDefaultModelAsync(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &accepted); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
+
 	if accepted.ID == "" {
 		t.Error("empty job id")
 	}
@@ -259,10 +268,12 @@ func TestChatDefaultModelAsync(t *testing.T) {
 	if err := json.Unmarshal(recs[0].Value, &kafkaReq); err != nil {
 		t.Fatalf("unmarshal request: %v", err)
 	}
+
 	if kafkaReq.RequestID != accepted.ID {
 		t.Errorf("kafka request id = %q, want %q",
 			kafkaReq.RequestID, accepted.ID)
 	}
+
 	if kafkaReq.Provider != providerHeavy {
 		t.Errorf("provider = %q, want %q",
 			kafkaReq.Provider, providerHeavy)
@@ -293,6 +304,7 @@ func TestChatDirectRouteStreamsSSE(t *testing.T) {
 		t.Fatalf("status = %d, body = %s",
 			rec.Code, rec.Body.String())
 	}
+
 	if ct := rec.Header().Get("Content-Type"); ct != "text/event-stream" {
 		t.Errorf("content-type = %q", ct)
 	}
@@ -301,6 +313,7 @@ func TestChatDirectRouteStreamsSSE(t *testing.T) {
 	if !strings.Contains(out, "Hi") {
 		t.Errorf("missing content chunk: %q", out)
 	}
+
 	if !strings.Contains(out, "[DONE]") {
 		t.Errorf("missing [DONE]: %q", out)
 	}
@@ -324,6 +337,7 @@ func TestChatDirectProviderNotConfigured(t *testing.T) {
 		t.Fatalf("status = %d, body = %s",
 			rec.Code, rec.Body.String())
 	}
+
 	if !strings.Contains(rec.Body.String(), "provider not configured") {
 		t.Errorf("body = %s", rec.Body.String())
 	}
@@ -350,6 +364,7 @@ func TestChatDirectProviderError(t *testing.T) {
 	if !strings.Contains(out, "provider boom") {
 		t.Errorf("missing provider error: %q", out)
 	}
+
 	if !strings.Contains(out, "[DONE]") {
 		t.Errorf("missing [DONE]: %q", out)
 	}
@@ -389,6 +404,7 @@ func TestWriteEventCompletedStreamedNoContentDup(t *testing.T) {
 	if strings.Contains(out, "full answer") {
 		t.Errorf("streamed completed re-emitted content: %s", out)
 	}
+
 	if !strings.Contains(out, `"finish_reason":"stop"`) {
 		t.Errorf("finish chunk missing: %s", out)
 	}
@@ -423,6 +439,7 @@ func TestWriteEventCompletedLegacyEmitsContent(t *testing.T) {
 	if !strings.Contains(out, "full answer") {
 		t.Errorf("legacy completed must emit content: %s", out)
 	}
+
 	if !strings.Contains(out, `"finish_reason":"stop"`) {
 		t.Errorf("finish chunk missing: %s", out)
 	}
@@ -444,9 +461,11 @@ func TestJobInfoIncludesFinalResult(t *testing.T) {
 	if info.Content != "answer" {
 		t.Errorf("content = %q, want answer", info.Content)
 	}
+
 	if info.Reasoning != "thinking" {
 		t.Errorf("reasoning = %q, want thinking", info.Reasoning)
 	}
+
 	if !info.ReasoningOK {
 		t.Error("reasoning_available must be true")
 	}
@@ -455,6 +474,7 @@ func TestJobInfoIncludesFinalResult(t *testing.T) {
 	if err := json.Unmarshal(info.Usage, &u); err != nil {
 		t.Fatalf("usage: %v", err)
 	}
+
 	if u.TotalTokens != 15 {
 		t.Errorf("total_tokens = %d, want 15", u.TotalTokens)
 	}
@@ -518,6 +538,7 @@ func TestChatJSONNonStreamingDirectRoute(t *testing.T) {
 		t.Fatalf("status = %d, want 200, body = %s",
 			rec.Code, rec.Body.String())
 	}
+
 	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
 		t.Fatalf("content-type = %q, want application/json", ct)
 	}
@@ -526,6 +547,7 @@ func TestChatJSONNonStreamingDirectRoute(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("unmarshal: %v, body = %s", err, rec.Body.String())
 	}
+
 	assertChatCompletionJSON(t, &resp, "Hello world",
 		finishStop, 15)
 }
@@ -563,6 +585,7 @@ func TestChatJSONNonStreamingChunksAccumulate(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
+
 	assertChatCompletionJSON(t, &resp, "Hello world",
 		finishStop, 15)
 }
@@ -599,6 +622,7 @@ func TestChatJSONNonStreamingDirectError(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &errObj); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
+
 	if !strings.Contains(errObj.Error.Message, "boom") {
 		t.Errorf("message = %q, want contains 'boom'",
 			errObj.Error.Message)
@@ -662,6 +686,7 @@ func TestChatJSONNonStreamingKafkaRoute(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
+
 	assertChatCompletionJSON(t, &resp, "Hello world",
 		finishStop, 15)
 
@@ -723,6 +748,7 @@ func TestChatJSONNonStreamingKafkaFailed(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &errObj); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
+
 	if !strings.Contains(errObj.Error.Message, "provider exploded") {
 		t.Errorf("message = %q, want contains 'provider exploded'",
 			errObj.Error.Message)
@@ -742,9 +768,11 @@ func assertChatCompletionJSON(
 	if resp.Object != "chat.completion" {
 		t.Errorf("object = %q, want chat.completion", resp.Object)
 	}
+
 	if resp.ID == "" {
 		t.Error("id must not be empty")
 	}
+
 	if len(resp.Choices) != 1 {
 		t.Fatalf("choices = %d, want 1", len(resp.Choices))
 	}
@@ -769,10 +797,12 @@ func assertChoiceJSON(
 	if c.Message.Role != "assistant" {
 		t.Errorf("role = %q, want assistant", c.Message.Role)
 	}
+
 	if string(c.Message.Content) != fmt.Sprintf("%q", wantContent) {
 		t.Errorf("content = %s, want %q", c.Message.Content,
 			wantContent)
 	}
+
 	if c.FinishReason == nil || *c.FinishReason != wantFinish {
 		t.Errorf("finish_reason = %v, want %s",
 			c.FinishReason, wantFinish)
@@ -784,7 +814,6 @@ func mustMarshal(t *testing.T, v any) json.RawMessage {
 	t.Helper()
 
 	b, err := json.Marshal(v)
-
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
@@ -818,15 +847,17 @@ func waitForRequestsRecord(
 // TestChatJSONNonStreamingToolCalls: tool_calls из streaming-дельт
 // попадают в non-streaming JSON-ответ (AUD-05/R4).
 func TestChatJSONNonStreamingToolCalls(t *testing.T) {
-	const tcStart = `{"id":"chatcmpl-tc","object":"chat.completion.chunk",
+	const (
+		tcStart = `{"id":"chatcmpl-tc","object":"chat.completion.chunk",
 		"created":1793115291,"model":"upstream-model",
 		"choices":[{"index":0,"delta":{"tool_calls":[
 		{"index":0,"id":"call_1","type":"function",
 		"function":{"name":"get_weather","arguments":""}}]}}]}`
-	const tcArgs = `{"id":"chatcmpl-tc","object":"chat.completion.chunk",
+		tcArgs = `{"id":"chatcmpl-tc","object":"chat.completion.chunk",
 		"created":1793115291,"model":"upstream-model",
 		"choices":[{"index":0,"delta":{"tool_calls":[
 		{"index":0,"function":{"arguments":"{\"city\": \"MSK\"}"}}]}}]}`
+	)
 
 	const tcFinal = `{"id":"chatcmpl-tc","object":"chat.completion.chunk",
 		"created":1793115291,"model":"upstream-model",
@@ -874,6 +905,7 @@ func TestChatJSONNonStreamingToolCalls(t *testing.T) {
 		t.Errorf("finish_reason = %v, want tool_calls",
 			c.FinishReason)
 	}
+
 	if len(c.Message.ToolCalls) != 1 {
 		t.Fatalf("tool_calls = %+v, want 1", c.Message.ToolCalls)
 	}
@@ -883,6 +915,7 @@ func TestChatJSONNonStreamingToolCalls(t *testing.T) {
 	if tc.ID != "call_1" || tc.Function.Name != "get_weather" {
 		t.Errorf("tool call = %+v, want call_1/get_weather", tc)
 	}
+
 	if tc.Function.Arguments != `{"city": "MSK"}` {
 		t.Errorf("arguments = %q, want merged JSON",
 			tc.Function.Arguments)
@@ -938,6 +971,7 @@ func TestChatJSONNonStreamingReasoning(t *testing.T) {
 		t.Errorf("reasoning_content = %q, want 'думаю вслух'",
 			c.Message.ReasoningContent)
 	}
+
 	if string(c.Message.Content) != `"ответ"` {
 		t.Errorf("content = %s, want \"ответ\"", c.Message.Content)
 	}
@@ -1019,6 +1053,7 @@ func TestBearerSchemeCaseInsensitive(t *testing.T) {
 		if c.header != "" {
 			req.Header.Set("Authorization", c.header)
 		}
+
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, req)
 
@@ -1160,6 +1195,7 @@ func TestChatRoutingOllamaOverCapacityGoesHeavy(t *testing.T) {
 	if jr.Provider != providerHeavy {
 		t.Errorf("provider = %q, want heavy (rerouted)", jr.Provider)
 	}
+
 	if jr.Model != srv.cfg.HeavyModel {
 		t.Errorf("model = %q, want %q", jr.Model, srv.cfg.HeavyModel)
 	}
@@ -1196,6 +1232,7 @@ func TestChatRoutingOllamaWithinCapacityStaysDirect(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
+
 	if recs := prod.RecordsFor("llm.requests"); len(recs) != 0 {
 		t.Errorf("direct route must not enqueue, got %d records",
 			len(recs))
@@ -1257,13 +1294,16 @@ func TestChatRoutingVisionSmallStaysDirect(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
+
 	if recs := prod.RecordsFor("llm.requests"); len(recs) != 0 {
 		t.Errorf("small image must stay direct, got %d records",
 			len(recs))
 	}
+
 	if last == nil {
 		t.Fatal("provider was not called")
 	}
+
 	if !strings.Contains(string(last.Extra), "image_url") {
 		t.Errorf("provider Extra lost image_url: %s", last.Extra)
 	}
@@ -1326,6 +1366,7 @@ func TestChatRoutingVisionLargeGoesHeavy(t *testing.T) {
 		t.Errorf("provider = %q, want heavy (rerouted by image size)",
 			jr.Provider)
 	}
+
 	if jr.Model != srv.cfg.HeavyModel {
 		t.Errorf("model = %q, want %q", jr.Model, srv.cfg.HeavyModel)
 	}
@@ -1339,6 +1380,7 @@ func TestChatRoutingVisionLargeGoesHeavy(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
+
 	if len(resp.Choices) != 1 ||
 		string(resp.Choices[0].Message.Content) != `"на фото — кот"` {
 		t.Errorf("response = %s, want standard chat.completion",
@@ -1377,6 +1419,7 @@ func TestChatRoutingTextOnlyUnaffected(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
+
 	if recs := prod.RecordsFor("llm.requests"); len(recs) != 0 {
 		t.Errorf("text-only must stay direct, got %d records",
 			len(recs))
@@ -1472,9 +1515,11 @@ func TestChatJSONNonStreamingMultimodalHeavy(t *testing.T) {
 	if resp.Object != "chat.completion" {
 		t.Errorf("object = %q, want chat.completion", resp.Object)
 	}
+
 	if len(resp.Choices) != 1 {
 		t.Fatalf("choices = %d, want 1", len(resp.Choices))
 	}
+
 	if got := string(resp.Choices[0].Message.Content); got !=
 		`"На фото — шум"` {
 		t.Errorf("content = %s, want %q",
@@ -1497,6 +1542,7 @@ func videoMP4Base64(t *testing.T, seconds uint32) string {
 		out = append(out, hdr...)
 		out = append(out, typ...)
 		out = append(out, payload...)
+
 		return out
 	}
 
@@ -1571,6 +1617,7 @@ func TestChatRoutingVideoLongGoesHeavy(t *testing.T) {
 		t.Errorf("provider = %q, want heavy (rerouted by video)",
 			jr.Provider)
 	}
+
 	if !strings.Contains(string(jr.Payload), "video_url") {
 		t.Error("payload lost video_url passthrough")
 	}
@@ -1615,10 +1662,12 @@ func TestChatRoutingVideoShortStaysDirect(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
+
 	if recs := prod.RecordsFor("llm.requests"); len(recs) != 0 {
 		t.Errorf("short video must stay direct, got %d records",
 			len(recs))
 	}
+
 	if last == nil || !strings.Contains(string(last.Extra), "video_url") {
 		t.Error("provider Extra lost video_url")
 	}
@@ -1703,6 +1752,7 @@ func TestChatRoutingVideoTextOnlyUnaffected(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
+
 	if recs := prod.RecordsFor("llm.requests"); len(recs) != 0 {
 		t.Errorf("text-only must stay direct, got %d records",
 			len(recs))

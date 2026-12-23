@@ -36,6 +36,7 @@ func NewDispatcher(buffer int) *Dispatcher {
 	if buffer <= 0 {
 		buffer = 1024
 	}
+
 	return &Dispatcher{streams: map[string]*Stream{}, buffer: buffer}
 }
 
@@ -49,6 +50,7 @@ func (d *Dispatcher) Register(requestID string) *Stream {
 	d.mu.Lock()
 	d.streams[requestID] = s
 	d.mu.Unlock()
+
 	return s
 }
 
@@ -68,9 +70,11 @@ func (d *Dispatcher) Dispatch(ev protocol.Event) bool {
 	d.mu.RLock()
 	s, ok := d.streams[ev.RequestID]
 	d.mu.RUnlock()
+
 	if !ok {
 		return false
 	}
+
 	select {
 	case s.Ch <- ev:
 		return true
@@ -85,6 +89,8 @@ func (d *Dispatcher) Dispatch(ev protocol.Event) bool {
 func (d *Dispatcher) Get(requestID string) (*Stream, bool) {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
+
 	s, ok := d.streams[requestID]
+
 	return s, ok
 }

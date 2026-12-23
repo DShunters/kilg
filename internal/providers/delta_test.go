@@ -90,8 +90,10 @@ func findDeltaAndFinish(
 ) (*protocolChatChunk, *string) {
 	t.Helper()
 
-	var deltaChunk *protocolChatChunk
-	var finish *string
+	var (
+		deltaChunk *protocolChatChunk
+		finish     *string
+	)
 
 	for _, ev := range got {
 		if ev.Type != EventRawSSE {
@@ -108,6 +110,7 @@ func findDeltaAndFinish(
 			c := chunk
 			deltaChunk = &c
 		}
+
 		if chunk.Choices[0].FinishReason != nil {
 			f := *chunk.Choices[0].FinishReason
 			finish = &f
@@ -154,14 +157,17 @@ func TestCompleteNonStreamingDeltaCarriesToolCalls(t *testing.T) {
 		tc[0].Function.Name != "get_weather" {
 		t.Errorf("tool_calls wrong: %+v", tc)
 	}
+
 	if deltaChunk.Choices[0].Delta.ReasoningContent != "thinking hard" {
 		t.Errorf("reasoning_content lost: %q",
 			deltaChunk.Choices[0].Delta.ReasoningContent)
 	}
+
 	if len(deltaChunk.Choices[0].Delta.Content) != 0 {
 		t.Errorf("empty content should stay empty: %s",
 			deltaChunk.Choices[0].Delta.Content)
 	}
+
 	if finish == nil || *finish != "tool_calls" {
 		t.Errorf("finish_reason = %v", finish)
 	}

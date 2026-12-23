@@ -63,6 +63,7 @@ func TestParseEnvFileMissing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("missing file: %v", err)
 	}
+
 	if len(got) != 0 {
 		t.Errorf("want empty map, got %v", got)
 	}
@@ -114,6 +115,7 @@ func TestUpdateEnvFilePreservesStructure(t *testing.T) {
 	if !strings.Contains(got, "KAFKA_BROKERS=broker2:9092") {
 		t.Errorf("KAFKA_BROKERS not replaced:\n%s", got)
 	}
+
 	if !strings.Contains(got, `QUOTED="new value"`) {
 		t.Errorf("quoted value not replaced in style:\n%s", got)
 	}
@@ -123,6 +125,7 @@ func TestUpdateEnvFilePreservesStructure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if parsed["KAFKA_BROKERS"] != "broker2:9092" || parsed["QUOTED"] != "new value" {
 		t.Errorf("round-trip mismatch: %v", parsed)
 	}

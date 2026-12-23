@@ -142,6 +142,7 @@ func ParseTargets(spec string) ([]Target, []string) {
 		if len(parts) < 2 || len(parts) > 3 {
 			warnings = append(warnings,
 				"malformed target entry: "+maskEntry(entry))
+
 			continue
 		}
 
@@ -156,6 +157,7 @@ func ParseTargets(spec string) ([]Target, []string) {
 		if provider == "" || url == "" {
 			warnings = append(warnings,
 				"empty provider or url in entry: "+maskEntry(entry))
+
 			continue
 		}
 
@@ -382,7 +384,6 @@ func (s *Scraper) scrapeTarget(
 	req, err := http.NewRequestWithContext(
 		reqCtx, http.MethodGet, target.URL, nil,
 	)
-
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
@@ -401,6 +402,7 @@ func (s *Scraper) scrapeTarget(
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
+
 		return nil, fmt.Errorf("status %d: %s",
 			resp.StatusCode, strings.TrimSpace(string(body)))
 	}
@@ -543,7 +545,6 @@ func constMetric(
 	m, err := prometheus.NewConstMetric(
 		desc, t, v, labelValues...,
 	)
-
 	if err != nil {
 		return nil
 	}
@@ -577,7 +578,6 @@ func constHistogram(
 		buckets,
 		labelValues...,
 	)
-
 	if err != nil {
 		return nil
 	}
@@ -610,7 +610,6 @@ func constSummary(
 		qs,
 		labelValues...,
 	)
-
 	if err != nil {
 		return nil
 	}

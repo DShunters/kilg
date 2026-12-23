@@ -9,10 +9,12 @@ import (
 func TestDispatcherDelivers(t *testing.T) {
 	d := NewDispatcher(10)
 	s := d.Register("req1")
+
 	ev := protocol.Event{RequestID: "req1", Sequence: 1, Type: protocol.TypeContent}
 	if !d.Dispatch(ev) {
 		t.Fatal("expected dispatch to deliver")
 	}
+
 	select {
 	case got := <-s.Ch:
 		if got.Sequence != 1 {
@@ -25,6 +27,7 @@ func TestDispatcherDelivers(t *testing.T) {
 
 func TestDispatcherDropsWhenNoStream(t *testing.T) {
 	d := NewDispatcher(10)
+
 	ev := protocol.Event{RequestID: "missing", Sequence: 1}
 	if d.Dispatch(ev) {
 		t.Fatal("expected no delivery for unknown request")
@@ -34,6 +37,7 @@ func TestDispatcherDropsWhenNoStream(t *testing.T) {
 func TestDispatcherGet(t *testing.T) {
 	d := NewDispatcher(10)
 	s := d.Register("req1")
+
 	got, ok := d.Get("req1")
 	if !ok || got != s {
 		t.Fatal("expected to retrieve the registered stream")
@@ -58,6 +62,7 @@ func TestDispatcherUnregister(t *testing.T) {
 	d := NewDispatcher(10)
 	d.Register("req1")
 	d.Unregister("req1")
+
 	if _, ok := d.Get("req1"); ok {
 		t.Fatal("expected stream removed")
 	}

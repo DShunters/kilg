@@ -14,6 +14,7 @@ func TestManagerApplyLifecycle(t *testing.T) {
 	// queued
 	ev, _ := protocol.NewEvent("REQ", 0, protocol.TypeQueued, map[string]string{})
 	m.Apply(ev)
+
 	j, _ := m.Store().Get("REQ")
 	if j.Status != protocol.StatusQueued {
 		t.Errorf("status = %q", j.Status)
@@ -22,6 +23,7 @@ func TestManagerApplyLifecycle(t *testing.T) {
 	// started
 	ev, _ = protocol.NewEvent("REQ", 1, protocol.TypeStarted, map[string]string{})
 	m.Apply(ev)
+
 	j, _ = m.Store().Get("REQ")
 	if j.Status != protocol.StatusRunning {
 		t.Errorf("status = %q", j.Status)
@@ -31,17 +33,21 @@ func TestManagerApplyLifecycle(t *testing.T) {
 	ev, _ = protocol.NewEvent("REQ", 2, protocol.TypeCompleted, protocol.CompletedPayload{
 		FinishReason: "stop", Content: "hi", Reasoning: "think", ReasoningAvailable: true,
 	})
+
 	terminal := m.Apply(ev)
 	if !terminal {
 		t.Error("expected terminal after completed")
 	}
+
 	j, _ = m.Store().Get("REQ")
 	if j.Status != protocol.StatusCompleted {
 		t.Errorf("status = %q", j.Status)
 	}
+
 	if j.Content != "hi" || j.Reasoning != "think" {
 		t.Errorf("content/reasoning = %q/%q", j.Content, j.Reasoning)
 	}
+
 	if j.Sequence != 2 {
 		t.Errorf("sequence = %d", j.Sequence)
 	}
@@ -52,6 +58,7 @@ func TestManagerMonotonicSequence(t *testing.T) {
 	m.Ensure("REQ", "heavy", "model")
 	m.Apply(mustEvent("REQ", 5, protocol.TypeContent))
 	m.Apply(mustEvent("REQ", 3, protocol.TypeContent)) // out of order, lower
+
 	j, _ := m.Store().Get("REQ")
 	if j.Sequence != 5 {
 		t.Errorf("sequence should stay at max: %d", j.Sequence)
@@ -78,6 +85,7 @@ func TestManagerTerminalStatusProtection(t *testing.T) {
 		if j.Status != protocol.StatusCancelled {
 			t.Errorf("status = %q, want cancelled", j.Status)
 		}
+
 		if j.Content != "" {
 			t.Errorf("content = %q, want empty (event must not apply)",
 				j.Content)
@@ -130,6 +138,7 @@ func TestManagerTerminalStatusProtection(t *testing.T) {
 		if j.Status != protocol.StatusCompleted {
 			t.Errorf("status = %q, want completed", j.Status)
 		}
+
 		if j.Content != "after retry" {
 			t.Errorf("content = %q, want 'after retry'", j.Content)
 		}

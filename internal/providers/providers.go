@@ -64,8 +64,10 @@ func IsRetryable(err error) bool {
 	if err == nil {
 		return false
 	}
+
 	if errors.Is(err, ErrNonRetryable) {
 		return false
 	}
+
 	return true
 }

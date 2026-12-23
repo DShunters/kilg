@@ -118,7 +118,6 @@ func (l *LagExporter) scrapeOnce(ctx context.Context) {
 	committed, err := l.admin.ListConsumerGroupOffsets(
 		l.group, nil,
 	)
-
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
 			l.log.Warn(
@@ -148,6 +147,7 @@ func (l *LagExporter) scrapeTopic(
 			"topic", topic,
 			"err", err,
 		)
+
 		return
 	}
 
@@ -155,7 +155,6 @@ func (l *LagExporter) scrapeTopic(
 		newest, err := l.client.GetOffset(
 			topic, partition, sarama.OffsetNewest,
 		)
-
 		if err != nil {
 			l.log.Warn(
 				"lag exporter: watermark failed",
@@ -163,6 +162,7 @@ func (l *LagExporter) scrapeTopic(
 				"partition", partition,
 				"err", err,
 			)
+
 			continue
 		}
 

@@ -9,7 +9,6 @@ import (
 // (libvpx, 8 секунд).
 func TestScanVideoRealWebM(t *testing.T) {
 	b, err := os.ReadFile("/tmp/short.webm")
-
 	if err != nil {
 		t.Skip("no /tmp/short.webm fixture")
 	}

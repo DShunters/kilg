@@ -63,6 +63,7 @@ func assertModelCaps(
 	if heavy == nil {
 		t.Fatal("heavy capabilities missing")
 	}
+
 	if !heavy.ToolCalling || !heavy.DeveloperRole || !heavy.Vision {
 		t.Errorf("heavy caps wrong: %+v", heavy)
 	}
@@ -71,9 +72,11 @@ func assertModelCaps(
 	if ollamaCaps == nil {
 		t.Fatal("ollama capabilities missing")
 	}
+
 	if ollamaCaps.ToolCalling {
 		t.Error("ollama tool_calling should be false")
 	}
+
 	if !ollamaCaps.Embeddings {
 		t.Error("ollama embeddings should be true")
 	}
@@ -100,6 +103,7 @@ func TestModelsGetModelCapabilities(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &one); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
+
 	if one.Capabilities == nil || !one.Capabilities.ChatCompletions {
 		t.Errorf("get model caps: %+v", one.Capabilities)
 	}
@@ -160,6 +164,7 @@ func TestEmbeddingsFloatContract(t *testing.T) {
 	if resp.Object != embeddingsObject || resp.Model != "nomic-embed" {
 		t.Errorf("response shape: %+v", resp)
 	}
+
 	if len(resp.Data) != 1 ||
 		resp.Data[0].Object != "embedding" {
 		t.Fatalf("data shape: %+v", resp.Data)
@@ -181,9 +186,11 @@ func assertFloatEmbedding(
 	); err != nil {
 		t.Fatalf("embedding: %v", err)
 	}
+
 	if len(vec) != 2 || vec[0] != 0.1 {
 		t.Errorf("vector wrong: %v", vec)
 	}
+
 	if resp.Usage == nil || resp.Usage.PromptTokens != 3 {
 		t.Errorf("usage: %+v", resp.Usage)
 	}
@@ -242,6 +249,7 @@ func TestEmbeddingsDimensionsAndErrors(t *testing.T) {
 	if err := json.Unmarshal(resp.Data[0].Embedding, &vec); err != nil {
 		t.Fatalf("embedding: %v", err)
 	}
+
 	if len(vec) != 2 {
 		t.Errorf("dimensions truncation failed: %v", vec)
 	}
@@ -253,6 +261,7 @@ func TestEmbeddingsDimensionsAndErrors(t *testing.T) {
 	if rec2.Code != http.StatusBadRequest {
 		t.Fatalf("bad format code = %d", rec2.Code)
 	}
+
 	if !strings.Contains(rec2.Body.String(), "encoding_format") {
 		t.Errorf("param missing: %s", rec2.Body.String())
 	}
@@ -263,6 +272,7 @@ func TestEmbeddingsDimensionsAndErrors(t *testing.T) {
 	if rec3.Code != http.StatusBadRequest {
 		t.Fatalf("bad input code = %d", rec3.Code)
 	}
+
 	if !strings.Contains(rec3.Body.String(), `"input"`) {
 		t.Errorf("param missing: %s", rec3.Body.String())
 	}

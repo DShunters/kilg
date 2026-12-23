@@ -42,7 +42,7 @@ import (
 // @Failure 401 {object} map[string]any "Unauthorized"
 // @Failure 503 {object} map[string]any "Service unavailable"
 // @Security BearerAuth
-// @Router /v1/chat/completions [post]
+// @Router /v1/chat/completions [post].
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	var req protocol.ChatRequest
 
@@ -72,6 +72,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			"model is required",
 			"model",
 		)
+
 		return
 	}
 
@@ -132,6 +133,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 					http.StatusServiceUnavailable,
 					"failed to enqueue: "+err.Error(),
 				)
+
 				return
 			}
 		}
@@ -283,7 +285,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 // @Success 200 {object} protocol.JobInfo
 // @Failure 404 {object} map[string]any
 // @Security BearerAuth
-// @Router /v1/chat/completions/{id} [get]
+// @Router /v1/chat/completions/{id} [get].
 func (s *Server) handleGetCompletion(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -301,7 +303,7 @@ func (s *Server) handleGetCompletion(
 // @Success 200 {object} map[string]string
 // @Failure 404 {object} map[string]any
 // @Security BearerAuth
-// @Router /v1/chat/completions/{id} [delete]
+// @Router /v1/chat/completions/{id} [delete].
 func (s *Server) handleCancelCompletion(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -321,7 +323,7 @@ func (s *Server) handleCancelCompletion(
 // @Success 200 {string} string "SSE stream"
 // @Failure 404 {object} map[string]any
 // @Security BearerAuth
-// @Router /v1/chat/completions/{id}/messages [get]
+// @Router /v1/chat/completions/{id}/messages [get].
 func (s *Server) handleGetCompletionMessages(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -474,7 +476,9 @@ func splitComma(s string) []string {
 	for _, c := range s {
 		if c == ',' {
 			appendCurrent()
+
 			cur = ""
+
 			continue
 		}
 
@@ -572,7 +576,6 @@ func (s *Server) enqueue(
 			"model":    route.Model,
 		},
 	)
-
 	if err == nil {
 		ev.Provider = route.Provider
 		ev.Model = route.Model
@@ -683,8 +686,10 @@ func (s *Server) streamJobWith(
 	if lastID := r.Header.Get("Last-Event-ID"); lastID != "" {
 		s.metrics.Reconnects.Inc()
 
-		var terminal bool
-		var err error
+		var (
+			terminal bool
+			err      error
+		)
 
 		lastSent, terminal, err =
 			s.replayFrom(
@@ -694,7 +699,6 @@ func (s *Server) streamJobWith(
 				w,
 				flusher,
 			)
-
 		if err != nil {
 			s.log.Warn(
 				"replay failed",
@@ -767,6 +771,7 @@ func (s *Server) streamDirect(
 			http.StatusInternalServerError,
 			"streaming unsupported",
 		)
+
 		return
 	}
 
@@ -777,6 +782,7 @@ func (s *Server) streamDirect(
 			http.StatusBadGateway,
 			"provider not configured: "+route.Provider,
 		)
+
 		return
 	}
 
@@ -844,7 +850,6 @@ func (s *Server) streamDirect(
 
 	for ev := range events {
 		switch ev.Type {
-
 		case providers.EventRawSSE:
 			if err := streaming.WriteEvent(
 				w,
@@ -882,6 +887,7 @@ func (s *Server) streamDirect(
 				func(j *jobs.Job) {
 					j.Status = protocol.StatusFailed
 					stampCompleted(j)
+
 					if ev.Err != nil {
 						j.Error = ev.Err.Error()
 					}
@@ -933,7 +939,6 @@ func (s *Server) streamDirect(
 			err,
 		)
 	}
-
 }
 
 // writeEvent converts an internal Kafka event into an SSE event.
@@ -958,7 +963,6 @@ func (s *Server) writeEvent(
 	ev protocol.Event,
 ) error {
 	switch ev.Type {
-
 	case protocol.TypeRawSSE:
 		var p protocol.RawSSEPayload
 
@@ -1079,7 +1083,6 @@ func (s *Server) writeEvent(
 				},
 			},
 		)
-
 		if err != nil {
 			return err
 		}
@@ -1109,7 +1112,6 @@ func (s *Server) writeEvent(
 			metaChunk(ev),
 		)
 	}
-
 }
 
 func isTerminal(t string) bool {
@@ -1165,6 +1167,7 @@ func isTerminal(t string) bool {
 func terminalChunk(ev protocol.Event) string {
 	if ev.Type == protocol.TypeFailed {
 		var p protocol.FailedPayload
+
 		_ = json.Unmarshal(ev.Payload, &p)
 
 		return `{"id":"` +
@@ -1232,7 +1235,6 @@ func terminalChunk(ev protocol.Event) string {
 		`","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"` +
 		jsonEscape(fr) +
 		`"}]}`
-
 }
 
 // metaChunk creates a small OpenAI-compatible chunk containing
@@ -1277,6 +1279,7 @@ func itoa(v uint64) string {
 	}
 
 	var b [20]byte
+
 	i := len(b)
 
 	for v > 0 {

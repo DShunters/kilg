@@ -301,6 +301,7 @@ func validateBool(_ FieldMeta, value string) error {
 	if value != regTrue && value != regFalse {
 		return fmt.Errorf("ожидается true или false")
 	}
+
 	return nil
 }
 
@@ -310,6 +311,7 @@ func validateEnum(m FieldMeta, value string) error {
 			return nil
 		}
 	}
+
 	return fmt.Errorf("допустимые значения: %s", strings.Join(m.Enum, ", "))
 }
 

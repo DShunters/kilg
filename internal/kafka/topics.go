@@ -61,9 +61,11 @@ func EnsureTopicsWithTLS(ctx context.Context, brokers []string, t Topics, partit
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+
 		if _, ok := existing[name]; ok {
 			continue
 		}
+
 		if err := admin.CreateTopic(name, &sarama.TopicDetail{
 			NumPartitions:     int32(partitions),
 			ReplicationFactor: int16(replication),
@@ -71,6 +73,7 @@ func EnsureTopicsWithTLS(ctx context.Context, brokers []string, t Topics, partit
 			return fmt.Errorf("create topic %s: %w", name, err)
 		}
 	}
+
 	return nil
 }
 

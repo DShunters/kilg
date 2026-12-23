@@ -58,15 +58,17 @@ const (
 // @Produce json
 // @Success 200 {object} protocol.ModelsList
 // @Security BearerAuth
-// @Router /v1/models [get]
+// @Router /v1/models [get].
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().Unix()
 	data := make([]protocol.ModelInfo, 0)
+
 	seen := map[string]bool{}
 	for _, id := range s.router.Models() {
 		if id == "" || seen[id] {
 			continue
 		}
+
 		seen[id] = true
 		provider, ctxLen := s.modelProviderInfo(id)
 		data = append(data, protocol.ModelInfo{
@@ -79,6 +81,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 			Capabilities:  s.providerCapabilities(provider),
 		})
 	}
+
 	writeJSON(w, http.StatusOK, protocol.ModelsList{Object: "list", Data: data})
 }
 
@@ -108,7 +111,7 @@ func (s *Server) modelProviderInfo(id string) (string, int64) {
 // @Success 200 {object} protocol.ModelInfo
 // @Failure 404 {object} map[string]any
 // @Security BearerAuth
-// @Router /v1/models/{id} [get]
+// @Router /v1/models/{id} [get].
 func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	for _, mid := range s.router.Models() {
@@ -123,9 +126,11 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 				ContextLength: ctxLen,
 				Capabilities:  s.providerCapabilities(provider),
 			})
+
 			return
 		}
 	}
+
 	writeJSONError(w, http.StatusNotFound, "model not found")
 }
 
@@ -136,7 +141,7 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 // @Tags system, killg
 // @Produce json
 // @Success 200 {object} map[string]string
-// @Router /health [get]
+// @Router /health [get].
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{fieldStatus: "ok"})
 }
@@ -148,7 +153,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 // @Tags system, killg
 // @Produce json
 // @Success 200 {object} map[string]string
-// @Router /ready [get]
+// @Router /ready [get].
 func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{fieldStatus: "ready"})
 }
@@ -159,5 +164,6 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		s.metricsHandler.ServeHTTP(w, r)
 		return
 	}
+
 	writeJSON(w, http.StatusOK, map[string]string{"status": "metrics not wired"})
 }

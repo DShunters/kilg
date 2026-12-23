@@ -760,7 +760,6 @@ func (c *OpenAIClient) completeStreaming(
 		if err != nil {
 			if idleCtx.Err() != nil &&
 				genCtx.Err() == nil {
-
 				err = fmt.Errorf(
 					"idle timeout after %s",
 					c.cfg.IdleTimeout,

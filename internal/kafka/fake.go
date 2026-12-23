@@ -20,7 +20,9 @@ func NewFakeProducer() *FakeProducer {
 func (f *FakeProducer) Publish(_ context.Context, topic, key string, value []byte) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	f.Records[topic] = append(f.Records[topic], Record{Topic: topic, Key: []byte(key), Value: value})
+
 	return nil
 }
 
@@ -31,8 +33,10 @@ func (f *FakeProducer) Close() error { return nil }
 func (f *FakeProducer) RecordsFor(topic string) []Record {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	out := make([]Record, len(f.Records[topic]))
 	copy(out, f.Records[topic])
+
 	return out
 }
 
@@ -51,6 +55,7 @@ func NewFakeReader() *FakeReader {
 func (f *FakeReader) SetRecords(key string, recs []Record) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	f.Records[key] = recs
 }
 
@@ -58,7 +63,9 @@ func (f *FakeReader) SetRecords(key string, recs []Record) {
 func (f *FakeReader) ReadAll(_ context.Context, key string) ([]Record, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	out := make([]Record, len(f.Records[key]))
 	copy(out, f.Records[key])
+
 	return out, nil
 }

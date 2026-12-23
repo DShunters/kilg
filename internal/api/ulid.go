@@ -2,7 +2,7 @@ package api
 
 import (
 	"crypto/rand"
-	//"encoding/binary"
+	//"encoding/binary".
 	"sync"
 	"time"
 )

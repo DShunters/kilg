@@ -11,20 +11,25 @@ func TestEventRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewEvent: %v", err)
 	}
+
 	if ev.RequestID != "01K7ABCDEF123456789" {
 		t.Errorf("RequestID = %q", ev.RequestID)
 	}
+
 	if ev.Sequence != 1532 {
 		t.Errorf("Sequence = %d", ev.Sequence)
 	}
+
 	b, err := json.Marshal(ev)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
+
 	var back Event
 	if err := json.Unmarshal(b, &back); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
+
 	if back.RequestID != ev.RequestID || back.Sequence != ev.Sequence || back.Type != ev.Type {
 		t.Errorf("round trip mismatch: %+v vs %+v", back, ev)
 	}
@@ -33,6 +38,7 @@ func TestEventRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(back.Payload, &raw); err != nil {
 		t.Fatalf("payload: %v", err)
 	}
+
 	if raw.Data != `{"choices":[{"delta":{"reasoning_content":"thinking"}}]}` {
 		t.Errorf("raw payload not preserved: %q", raw.Data)
 	}
@@ -40,6 +46,7 @@ func TestEventRoundTrip(t *testing.T) {
 
 func TestEventIDStable(t *testing.T) {
 	a, _ := NewEvent("REQ", 5, TypeContent, map[string]string{"delta": "x"})
+
 	b, _ := NewEvent("REQ", 5, TypeContent, map[string]string{"delta": "x"})
 	if a.EventID != b.EventID {
 		t.Errorf("event id not stable: %q vs %q", a.EventID, b.EventID)
@@ -48,24 +55,30 @@ func TestEventIDStable(t *testing.T) {
 
 func TestChatRequestPreservesUnknownFields(t *testing.T) {
 	in := `{"model":"heavy","messages":[{"role":"user","content":"hi"}],"temperature":0.7,"custom_param":{"a":1}}`
+
 	var r ChatRequest
 	if err := json.Unmarshal([]byte(in), &r); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
+
 	if r.Model != "heavy" {
 		t.Errorf("model = %q", r.Model)
 	}
+
 	if _, ok := r.Extra["custom_param"]; !ok {
 		t.Errorf("custom_param not preserved: %v", r.Extra)
 	}
+
 	out, err := json.Marshal(r)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
+
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(out, &m); err != nil {
 		t.Fatalf("re-unmarshal: %v", err)
 	}
+
 	if _, ok := m["custom_param"]; !ok {
 		t.Errorf("custom_param lost after round trip: %s", out)
 	}
@@ -73,15 +86,20 @@ func TestChatRequestPreservesUnknownFields(t *testing.T) {
 
 func TestChatMessagePreservesUnknownFields(t *testing.T) {
 	in := `{"role":"assistant","content":"hi","tool_calls":[{"id":"x"}]}`
+
 	var m ChatMessage
 	if err := json.Unmarshal([]byte(in), &m); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
+
 	if _, ok := m.Extra["tool_calls"]; !ok {
 		t.Errorf("tool_calls not preserved: %v", m.Extra)
 	}
+
 	out, _ := json.Marshal(m)
+
 	var mm map[string]json.RawMessage
+
 	_ = json.Unmarshal(out, &mm)
 	if _, ok := mm["tool_calls"]; !ok {
 		t.Errorf("tool_calls lost: %s", out)
@@ -113,13 +131,16 @@ func TestMergeToolCallDeltas(t *testing.T) {
 	if len(dst) != 2 {
 		t.Fatalf("tool calls = %d, want 2", len(dst))
 	}
+
 	if dst[0].Function.Arguments != `{"city": "MSK"}` {
 		t.Errorf("arguments = %q, want merged JSON",
 			dst[0].Function.Arguments)
 	}
+
 	if dst[0].ID != "call_1" || dst[0].Function.Name != "get_weather" {
 		t.Errorf("first call lost metadata: %+v", dst[0])
 	}
+
 	if dst[1].ID != "call_2" || dst[1].Function.Name != "time" {
 		t.Errorf("second call lost metadata: %+v", dst[1])
 	}
@@ -145,6 +166,7 @@ func TestChatMessageReasoningToolCallsUnmarshal(t *testing.T) {
 	if m.ReasoningContent != "thinking" {
 		t.Errorf("reasoning = %q", m.ReasoningContent)
 	}
+
 	if len(m.ToolCalls) != 1 || m.ToolCalls[0].ID != "c1" {
 		t.Fatalf("tool calls = %+v", m.ToolCalls)
 	}
@@ -174,12 +196,15 @@ func TestChatMessageReasoningToolCallsMarshal(t *testing.T) {
 	if err := json.Unmarshal(out, &obj); err != nil {
 		t.Fatalf("unmarshal out: %v", err)
 	}
+
 	if obj["reasoning_content"] != "thinking" {
 		t.Errorf("round-trip reasoning = %v", obj["reasoning_content"])
 	}
+
 	if _, ok := obj["tool_calls"]; !ok {
 		t.Error("round-trip lost tool_calls")
 	}
+
 	if obj["vendor_field"] == nil {
 		t.Error("round-trip lost unknown vendor field")
 	}
@@ -204,6 +229,7 @@ func TestChatResponseToolCallsOmitEmpty(t *testing.T) {
 	if strings.Contains(string(b), "tool_calls") {
 		t.Errorf("empty tool_calls must be omitted: %s", b)
 	}
+
 	if strings.Contains(string(b), "reasoning_content") {
 		t.Errorf("empty reasoning_content must be omitted: %s", b)
 	}
@@ -256,8 +282,10 @@ func TestEstimateVisionBytesStringContent(t *testing.T) {
 }
 
 func TestEstimateVisionBytesMultiple(t *testing.T) {
-	const u1 = "data:image/png;base64,AAAA"
-	const u2 = "data:image/png;base64,BBBB"
+	const (
+		u1 = "data:image/png;base64,AAAA"
+		u2 = "data:image/png;base64,BBBB"
+	)
 
 	msgs := []ChatMessage{
 		{Role: roleUser, Content: json.RawMessage(

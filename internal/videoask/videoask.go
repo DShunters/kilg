@@ -156,6 +156,7 @@ func Run(ctx context.Context, opts Options, stdout, stderr io.Writer) error {
 
 	if resp.StatusCode != http.StatusOK {
 		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+
 		return fmt.Errorf("unexpected status %d: %s",
 			resp.StatusCode, strings.TrimSpace(string(snippet)))
 	}
@@ -187,7 +188,6 @@ func streamResponse(
 		done, err := handleStreamLine(
 			scanner.Bytes(), opts, stdout, stderr,
 		)
-
 		if err != nil {
 			return err
 		}
@@ -226,7 +226,6 @@ func handleStreamLine(
 	}
 
 	delta, reasoning, err := parseChunk(data)
-
 	if err != nil {
 		// Битый чанк пропускаем: стрим не роняем.
 		return false, nil

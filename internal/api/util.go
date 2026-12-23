@@ -39,6 +39,7 @@ func (s *Server) decodeRequestBody(
 					strconv.FormatInt(s.cfg.MaxRequestBytes, 10)+
 					" bytes)",
 			)
+
 			return false
 		}
 
@@ -47,6 +48,7 @@ func (s *Server) decodeRequestBody(
 			http.StatusBadRequest,
 			"invalid JSON body: "+err.Error(),
 		)
+
 		return false
 	}
 

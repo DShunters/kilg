@@ -42,7 +42,7 @@ import (
 // @Failure 400 {object} protocol.APIErrorResponse
 // @Failure 502 {object} protocol.APIErrorResponse
 // @Security BearerAuth
-// @Router /v1/responses [post]
+// @Router /v1/responses [post].
 func (s *Server) handleResponses(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -64,6 +64,7 @@ func (s *Server) handleResponses(
 			w, http.StatusBadRequest,
 			"invalid input: "+err.Error(), "input",
 		)
+
 		return
 	}
 
@@ -78,6 +79,7 @@ func (s *Server) handleResponses(
 			w, http.StatusInternalServerError,
 			"marshal request: "+err.Error(),
 		)
+
 		return
 	}
 
@@ -113,6 +115,7 @@ func (s *Server) respondResponsesDirect(
 			w, http.StatusBadGateway,
 			"provider not configured: "+route.Provider,
 		)
+
 		return
 	}
 
@@ -176,6 +179,7 @@ func (s *Server) respondResponsesAsync(
 			w, http.StatusInternalServerError,
 			"streaming unsupported",
 		)
+
 		return
 	}
 
@@ -188,6 +192,7 @@ func (s *Server) respondResponsesAsync(
 			w, http.StatusServiceUnavailable,
 			"failed to enqueue: "+err.Error(),
 		)
+
 		return
 	}
 
@@ -329,6 +334,7 @@ func (s *Server) streamResponsesEvents(
 			w, http.StatusInternalServerError,
 			"streaming unsupported",
 		)
+
 		return
 	}
 
@@ -350,6 +356,7 @@ func (s *Server) streamResponsesEvents(
 		}
 
 		flusher.Flush()
+
 		return true
 	})
 
@@ -362,6 +369,7 @@ func (s *Server) streamResponsesEvents(
 
 		writeResponsesEvent(w, flusher, mapper.fail(err))
 		flusher.Flush()
+
 		return
 	}
 
@@ -403,6 +411,7 @@ func (s *Server) collectResponses(
 
 		s.markJobFailed(requestID, err)
 		writeProviderError(w, err)
+
 		return
 	}
 
@@ -467,6 +476,7 @@ func (s *Server) consumeResponses(
 		}
 
 		flusher.Flush()
+
 		return
 	}
 

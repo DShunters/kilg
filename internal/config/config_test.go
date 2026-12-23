@@ -12,9 +12,11 @@ func TestDefault(t *testing.T) {
 	if cfg.HTTPAddr != ":18080" {
 		t.Errorf("HTTPAddr = %q", cfg.HTTPAddr)
 	}
+
 	if cfg.HeavyWorkers != 2 {
 		t.Errorf("HeavyWorkers = %d", cfg.HeavyWorkers)
 	}
+
 	if cfg.BufferSize != 1024 {
 		t.Errorf("BufferSize = %d", cfg.BufferSize)
 	}
@@ -38,9 +40,11 @@ func TestLoadFromEnv(t *testing.T) {
 	if cfg.HTTPAddr != ":9090" {
 		t.Errorf("HTTPAddr = %q, want :9090", cfg.HTTPAddr)
 	}
+
 	if len(cfg.APIKeys) != 3 {
 		t.Errorf("APIKeys length = %d, want 3", len(cfg.APIKeys))
 	}
+
 	if cfg.APIKeys[0] != "key1" {
 		t.Errorf("APIKeys[0] = %q", cfg.APIKeys[0])
 	}
@@ -51,6 +55,7 @@ func TestLoadDurations(t *testing.T) {
 	defer os.Setenv("HEAVY_LLM_TIMEOUT", old)
 
 	os.Setenv("HEAVY_LLM_TIMEOUT", "30m")
+
 	cfg := Load()
 
 	if cfg.HeavyTimeout != 30*time.Minute {
@@ -63,6 +68,7 @@ func TestLoadIntegers(t *testing.T) {
 	defer os.Setenv("HEAVY_WORKERS", old)
 
 	os.Setenv("HEAVY_WORKERS", "10")
+
 	cfg := Load()
 
 	if cfg.HeavyWorkers != 10 {
@@ -75,6 +81,7 @@ func TestLoadBooleans(t *testing.T) {
 	defer os.Setenv("KAFKA_AUTO_CREATE", old)
 
 	os.Setenv("KAFKA_AUTO_CREATE", "false")
+
 	cfg := Load()
 
 	if cfg.KafkaAutoCreate != false {
@@ -87,6 +94,7 @@ func TestLoadAuditDefaults(t *testing.T) {
 	// Bearer-заголовка «REDACTED»).
 	oldKey := os.Getenv("OPENAI_KEY")
 	defer os.Setenv("OPENAI_KEY", oldKey)
+
 	os.Unsetenv("OPENAI_KEY")
 
 	cfg := Load()
@@ -99,6 +107,7 @@ func TestLoadAuditDefaults(t *testing.T) {
 		t.Errorf("MaxRequestBytes = %d, want %d",
 			cfg.MaxRequestBytes, 10<<20)
 	}
+
 	if cfg.IdempotencyTTL != 24*time.Hour {
 		t.Errorf("IdempotencyTTL = %v, want 24h", cfg.IdempotencyTTL)
 	}
@@ -116,16 +125,19 @@ func TestLoadBytesEnv(t *testing.T) {
 	// Валидное значение.
 	os.Setenv("MAX_REQUEST_BYTES", "2048")
 	os.Setenv("IDEMPOTENCY_TTL", "90m")
+
 	cfg := Load()
 	if cfg.MaxRequestBytes != 2048 {
 		t.Errorf("MaxRequestBytes = %d, want 2048", cfg.MaxRequestBytes)
 	}
+
 	if cfg.IdempotencyTTL != 90*time.Minute {
 		t.Errorf("IdempotencyTTL = %v, want 90m", cfg.IdempotencyTTL)
 	}
 
 	// Невалидное значение — дефолт без паники (AUD-18).
 	os.Setenv("MAX_REQUEST_BYTES", "abc")
+
 	cfg = Load()
 	if cfg.MaxRequestBytes != 10<<20 {
 		t.Errorf("MaxRequestBytes = %d, want default on bad value",
@@ -134,6 +146,7 @@ func TestLoadBytesEnv(t *testing.T) {
 
 	// Нуль/отрицательное — дефолт.
 	os.Setenv("MAX_REQUEST_BYTES", "0")
+
 	cfg = Load()
 	if cfg.MaxRequestBytes != 10<<20 {
 		t.Errorf("MaxRequestBytes = %d, want default on zero",
@@ -171,10 +184,12 @@ func TestLoadMaxTokensCapacity(t *testing.T) {
 		t.Errorf("OllamaMaxTokens = %d, want 4096",
 			cfg.OllamaMaxTokens)
 	}
+
 	if cfg.LiteLLMMaxTokens != 65536 {
 		t.Errorf("LiteLLMMaxTokens = %d, want 65536",
 			cfg.LiteLLMMaxTokens)
 	}
+
 	if cfg.HeavyMaxTokens != 131072 {
 		t.Errorf("HeavyMaxTokens = %d, want 131072",
 			cfg.HeavyMaxTokens)
@@ -213,6 +228,7 @@ func TestLoadKafkaTLS(t *testing.T) {
 	if cfg := Default(); cfg.KafkaTLS {
 		t.Error("KafkaTLS must default to false")
 	}
+
 	if cfg := Default(); cfg.KafkaTLSInsecure {
 		t.Error("KafkaTLSInsecure must default to false")
 	}
@@ -239,9 +255,11 @@ func TestLoadKafkaTLS(t *testing.T) {
 		t.Errorf("TLS flags = %v/%v, want true/true",
 			cfg.KafkaTLS, cfg.KafkaTLSInsecure)
 	}
+
 	if cfg.KafkaTLSCAFile != "/tmp/ca.pem" {
 		t.Errorf("CAFile = %q", cfg.KafkaTLSCAFile)
 	}
+
 	if cfg.KafkaTLSServerName != "kafka.example.net" {
 		t.Errorf("ServerName = %q", cfg.KafkaTLSServerName)
 	}

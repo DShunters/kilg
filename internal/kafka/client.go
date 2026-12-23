@@ -38,5 +38,6 @@ func NewClientWithTLS(
 	if err != nil {
 		return nil, fmt.Errorf("kafka client: %w", err)
 	}
+
 	return client, nil
 }

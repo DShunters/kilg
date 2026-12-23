@@ -174,6 +174,7 @@ func producerSaramaConfig(
 	if requestTimeout <= 0 {
 		requestTimeout = defaultRequestTimeout
 	}
+
 	cfg := sarama.NewConfig()
 
 	// В текущем проекте Kafka используется с API уровня 2.4.

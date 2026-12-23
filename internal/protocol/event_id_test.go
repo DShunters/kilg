@@ -20,6 +20,7 @@ func TestNewEventIDFormat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewEvent: %v", err)
 	}
+
 	if !strings.HasSuffix(big.EventID, "-12345678901") {
 		t.Errorf("event id = %q, want sequence suffix", big.EventID)
 	}
@@ -30,18 +31,23 @@ func TestNewEventSetsMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewEvent: %v", err)
 	}
+
 	if ev.RequestID != "REQ" {
 		t.Errorf("request id = %q", ev.RequestID)
 	}
+
 	if ev.Sequence != 1 {
 		t.Errorf("sequence = %d", ev.Sequence)
 	}
+
 	if ev.Timestamp.IsZero() {
 		t.Error("timestamp must be set")
 	}
+
 	if ev.Type != TypeContent {
 		t.Errorf("type = %q", ev.Type)
 	}
+
 	if ev.Payload == nil {
 		t.Error("payload must be serialized")
 	}
@@ -65,6 +71,7 @@ func TestNewEventKnownTypes(t *testing.T) {
 			t.Errorf("NewEvent %s: %v", typ, err)
 			continue
 		}
+
 		if ev.Type != typ {
 			t.Errorf("type = %q, want %q", ev.Type, typ)
 		}
@@ -73,21 +80,26 @@ func TestNewEventKnownTypes(t *testing.T) {
 
 func TestChatRequestStreamRoundTrip(t *testing.T) {
 	in := `{"model":"m","messages":[{"role":"user","content":"hi"}],"stream":true}`
+
 	var r ChatRequest
 	if err := json.Unmarshal([]byte(in), &r); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
+
 	if !r.Stream {
 		t.Error("stream = false, want true")
 	}
+
 	out, err := json.Marshal(r)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
+
 	var back ChatRequest
 	if err := json.Unmarshal(out, &back); err != nil {
 		t.Fatalf("re-unmarshal: %v", err)
 	}
+
 	if !back.Stream {
 		t.Errorf("stream lost after round trip: %s", out)
 	}

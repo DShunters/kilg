@@ -32,19 +32,24 @@ func assertProducerConfigBasics(
 	if cfg.Version != sarama.V2_4_0_0 {
 		t.Errorf("version = %v", cfg.Version)
 	}
+
 	if cfg.Producer.RequiredAcks != sarama.WaitForAll {
 		t.Errorf("acks = %v", cfg.Producer.RequiredAcks)
 	}
+
 	if cfg.Producer.Retry.Max != 10 {
 		t.Errorf("retry = %d", cfg.Producer.Retry.Max)
 	}
+
 	if !cfg.Producer.Return.Successes ||
 		!cfg.Producer.Return.Errors {
 		t.Error("return flags")
 	}
+
 	if !cfg.Producer.Idempotent {
 		t.Error("idempotent must be enabled")
 	}
+
 	if cfg.Net.MaxOpenRequests != 1 {
 		t.Errorf("MaxOpenRequests = %d",
 			cfg.Net.MaxOpenRequests)
@@ -60,6 +65,7 @@ func assertProducerConfigTimeouts(
 	if cfg.Producer.Timeout != defaultRequestTimeout {
 		t.Errorf("timeout = %v", cfg.Producer.Timeout)
 	}
+
 	if cfg.Net.ReadTimeout != defaultRequestTimeout ||
 		cfg.Net.WriteTimeout != defaultRequestTimeout {
 		t.Errorf("net timeouts = %v/%v",
@@ -78,9 +84,11 @@ func TestProducerSaramaConfigTimeoutOverride(t *testing.T) {
 	if cfg.Producer.Timeout != 5*time.Second {
 		t.Errorf("timeout = %v", cfg.Producer.Timeout)
 	}
+
 	if cfg.Net.ReadTimeout != 5*time.Second {
 		t.Errorf("read = %v", cfg.Net.ReadTimeout)
 	}
+
 	if cfg.Net.WriteTimeout != 5*time.Second {
 		t.Errorf("write = %v", cfg.Net.WriteTimeout)
 	}
@@ -95,7 +103,6 @@ func TestProducerSaramaConfigInvalidTLS(t *testing.T) {
 		},
 		0, 0,
 	)
-
 	if err == nil {
 		t.Fatal("want TLS error")
 	}
@@ -107,7 +114,6 @@ func TestNewProducerWithOptionsBadBroker(t *testing.T) {
 		[]string{"not-a-valid-broker"},
 		ProducerOptions{},
 	)
-
 	if err == nil {
 		t.Fatal("want error for bad broker")
 	}
@@ -139,9 +145,11 @@ func TestReplayReaderSetters(t *testing.T) {
 	if r.rewrite == "" {
 		t.Error("rewrite not set")
 	}
+
 	if !r.tls.Enabled {
 		t.Error("tls not set")
 	}
+
 	if r.requestTimeout != 7*time.Second {
 		t.Errorf("timeout = %v", r.requestTimeout)
 	}
@@ -157,7 +165,6 @@ func TestReplayReaderReadAllBadBroker(t *testing.T) {
 
 	// Ошибка construction/чтения — без паники и зависания.
 	_, err := r.ReadAll(ctx, "any-key")
-
 	if err == nil {
 		t.Log("bad broker did not error (lazy connect)")
 	}

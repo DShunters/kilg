@@ -118,6 +118,7 @@ func parseResponsesSSE(
 			if strings.HasPrefix(line, "event: ") {
 				evType = strings.TrimPrefix(line, "event: ")
 			}
+
 			if strings.HasPrefix(line, "data: ") {
 				data = strings.TrimPrefix(line, "data: ")
 			}
@@ -161,9 +162,11 @@ func assertNonStreamResponse(
 	if resp.Object != "response" {
 		t.Errorf("object = %q", resp.Object)
 	}
+
 	if resp.Status != respStatusCompleted {
 		t.Errorf("status = %q", resp.Status)
 	}
+
 	if !strings.HasPrefix(resp.ID, "resp_") {
 		t.Errorf("id = %q, want resp_ prefix", resp.ID)
 	}
@@ -264,10 +267,12 @@ func assertStreamDeltasAndCompleted(
 	for _, ev := range events {
 		if ev[0] == evOutputTextDelta {
 			var obj map[string]any
+
 			_ = json.Unmarshal([]byte(ev[1]), &obj)
 			deltas = append(deltas, obj["delta"].(string))
 		}
 	}
+
 	if strings.Join(deltas, "") != "привет!" {
 		t.Errorf("deltas = %v", deltas)
 	}
@@ -281,6 +286,7 @@ func assertStreamDeltasAndCompleted(
 	); err != nil {
 		t.Fatalf("completed unmarshal: %v", err)
 	}
+
 	if completed.Response.Status != respStatusCompleted ||
 		completed.Response.Usage == nil ||
 		completed.Response.Usage.TotalTokens != 7 {
@@ -361,6 +367,7 @@ func scanAdded(prev bool, data string) bool {
 	var obj struct {
 		Item protocol.ResponseOutputItem `json:"item"`
 	}
+
 	_ = json.Unmarshal([]byte(data), &obj)
 
 	return obj.Item.Type == respTypeFunctionCall &&
@@ -375,6 +382,7 @@ func scanArgDeltas(
 	var obj struct {
 		Delta string `json:"delta"`
 	}
+
 	_ = json.Unmarshal([]byte(data), &obj)
 
 	return scan.argDelta1 || obj.Delta == `{"city":`,
@@ -389,6 +397,7 @@ func scanDone(prev bool, data string) bool {
 	var obj struct {
 		Item protocol.ResponseOutputItem `json:"item"`
 	}
+
 	_ = json.Unmarshal([]byte(data), &obj)
 
 	return obj.Item.Type == respTypeFunctionCall &&
@@ -400,6 +409,7 @@ func scanCompleted(data string) protocol.ResponsesResponse {
 	var wrap struct {
 		Response protocol.ResponsesResponse `json:"response"`
 	}
+
 	_ = json.Unmarshal([]byte(data), &wrap)
 
 	return wrap.Response
@@ -424,6 +434,7 @@ func TestResponsesValidation400(t *testing.T) {
 		if errResp.Error.Param != nil {
 			got = *errResp.Error.Param
 		}
+
 		t.Errorf("param = %q, want input", got)
 	}
 }
@@ -564,6 +575,7 @@ func assertAsyncSSE(t *testing.T, body string) {
 	if lastType != evCompleted {
 		t.Errorf("last event = %q", lastType)
 	}
+
 	if !sawDelta {
 		t.Error("no output_text.delta from dispatcher")
 	}

@@ -12,6 +12,7 @@ func TestMemoryStoreCreateErrExists(t *testing.T) {
 	if err := s.Create(&Job{ID: "a"}); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
+
 	err := s.Create(&Job{ID: "a"})
 	if !errors.Is(err, ErrExists) {
 		t.Errorf("err = %v, want ErrExists", err)
@@ -26,6 +27,7 @@ func TestMemoryStoreGetReturnsCopy(t *testing.T) {
 	if !ok {
 		t.Fatal("Get: not found")
 	}
+
 	cp.Status = "mutated"
 
 	orig, _ := s.Get("a")
@@ -45,6 +47,7 @@ func TestMemoryStoreListAndForget(t *testing.T) {
 	}
 
 	s.Forget("a")
+
 	list = s.List()
 	if len(list) != 1 || list[0].ID != "b" {
 		t.Fatalf("list after forget = %v", list)
@@ -63,6 +66,7 @@ func TestManagerApplyFailedTerminal(t *testing.T) {
 		Retryable: false,
 		Attempt:   2,
 	}
+
 	ev, _ := protocol.NewEvent("REQF", 2, protocol.TypeFailed, payload)
 	if !m.Apply(ev) {
 		t.Fatal("failed event must be terminal")
@@ -72,9 +76,11 @@ func TestManagerApplyFailedTerminal(t *testing.T) {
 	if j.Status != protocol.StatusFailed {
 		t.Errorf("status = %q", j.Status)
 	}
+
 	if j.Error != "provider exploded" {
 		t.Errorf("error = %q", j.Error)
 	}
+
 	if j.CompletedAt.IsZero() {
 		t.Error("completed_at must be set on failure")
 	}
@@ -89,6 +95,7 @@ func TestManagerApplyCancelledTerminal(t *testing.T) {
 	if !m.Apply(ev) {
 		t.Fatal("cancelled event must be terminal")
 	}
+
 	j, _ := m.Store().Get("REQC")
 	if j.Status != protocol.StatusCancelled {
 		t.Errorf("status = %q", j.Status)
@@ -103,6 +110,7 @@ func TestManagerApplyUnknownJobIsNoop(t *testing.T) {
 	if m.Apply(ev) {
 		t.Error("unknown job must not be terminal")
 	}
+
 	if _, ok := m.Store().Get("NOPE"); ok {
 		t.Error("unknown job must not be created by Apply")
 	}
@@ -119,9 +127,11 @@ func TestManagerEnsureIsIdempotent(t *testing.T) {
 	if !ok {
 		t.Fatal("job not found")
 	}
+
 	if j.Provider != "heavy" || j.Model != "m1" {
 		t.Errorf("job = %+v, want original provider/model", j)
 	}
+
 	if j.Status != protocol.StatusQueued {
 		t.Errorf("status = %q", j.Status)
 	}
@@ -177,6 +187,7 @@ func createJobs(
 
 	for i := 0; i < n; i++ {
 		id := prefix + string(rune('a'+i))
+
 		var status string
 
 		switch {
@@ -218,6 +229,7 @@ func TestMemoryStoreUnlimited(t *testing.T) {
 			t.Fatalf("Create: %v", err)
 		}
 	}
+
 	if got := len(s.List()); got != 50 {
 		t.Fatalf("len = %d, want 50 (unlimited)", got)
 	}

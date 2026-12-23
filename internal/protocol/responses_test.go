@@ -27,15 +27,19 @@ func TestResponsesToChatStringInput(t *testing.T) {
 	if len(chat.Messages) != 2 {
 		t.Fatalf("messages = %d, want 2", len(chat.Messages))
 	}
+
 	if chat.Messages[0].Role != "system" {
 		t.Errorf("first role = %q, want system", chat.Messages[0].Role)
 	}
+
 	if string(chat.Messages[0].Content) != `"будь краток"` {
 		t.Errorf("instructions = %s", chat.Messages[0].Content)
 	}
+
 	if chat.Messages[1].Role != responsesRoleUser {
 		t.Errorf("second role = %q, want user", chat.Messages[1].Role)
 	}
+
 	if string(chat.Messages[1].Content) != `"привет"` {
 		t.Errorf("user content = %s", chat.Messages[1].Content)
 	}
@@ -233,6 +237,7 @@ func TestResponsesExtraPassthrough(t *testing.T) {
 	if len(req.Extra) != 2 {
 		t.Fatalf("extra = %v, want 2 keys", req.Extra)
 	}
+
 	if _, ok := req.Extra["top_k"]; !ok {
 		t.Error("top_k lost")
 	}

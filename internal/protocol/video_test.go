@@ -141,12 +141,15 @@ func TestScanVideoMP4V0(t *testing.T) {
 	if scan.Parts != 1 {
 		t.Errorf("parts = %d, want 1", scan.Parts)
 	}
+
 	if !scan.DurationKnown {
 		t.Fatal("duration must be known")
 	}
+
 	if math.Abs(scan.Seconds-10.5) > 0.001 {
 		t.Errorf("seconds = %v, want 10.5", scan.Seconds)
 	}
+
 	if scan.Bytes != int64(len(mp4)) {
 		t.Errorf("bytes = %d, want %d", scan.Bytes, len(mp4))
 	}
@@ -205,6 +208,7 @@ func TestScanVideoRemoteURL(t *testing.T) {
 	if scan.Parts != 1 {
 		t.Errorf("parts = %d, want 1", scan.Parts)
 	}
+
 	if scan.DurationKnown {
 		t.Error("remote URL duration must be unknown")
 	}
@@ -219,6 +223,7 @@ func TestScanVideoGarbage(t *testing.T) {
 	if scan.Parts != 1 {
 		t.Errorf("parts = %d, want 1", scan.Parts)
 	}
+
 	if scan.DurationKnown {
 		t.Error("unknown container duration must be unknown")
 	}
@@ -241,6 +246,7 @@ func TestScanVideoMultiplePartsMaxDuration(t *testing.T) {
 	if scan.Parts != 2 {
 		t.Errorf("parts = %d, want 2", scan.Parts)
 	}
+
 	if !scan.DurationKnown ||
 		math.Abs(scan.Seconds-40) > 0.001 {
 		t.Errorf("seconds = %v, want max 40", scan.Seconds)

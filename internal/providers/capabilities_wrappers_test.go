@@ -57,6 +57,7 @@ func assertWrapperNames(
 	if hc.Name() != "heavy" {
 		t.Errorf("heavy name = %q", hc.Name())
 	}
+
 	if lc.Name() != "litellm" {
 		t.Errorf("litellm name = %q", lc.Name())
 	}

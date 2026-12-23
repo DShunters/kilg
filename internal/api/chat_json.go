@@ -56,6 +56,7 @@ func (s *Server) respondNonStreaming(
 			rawBody,
 			reused,
 		)
+
 		return
 	}
 
@@ -187,6 +188,7 @@ func (s *Server) completeJobJSON(
 				http.StatusServiceUnavailable,
 				"failed to enqueue: "+err.Error(),
 			)
+
 			return
 		}
 	}
@@ -194,7 +196,6 @@ func (s *Server) completeJobJSON(
 	// Fast path: idempotent-повтор после завершения job.
 	if j, ok := s.jobs.Store().Get(requestID); ok &&
 		isJobTerminal(j.Status) {
-
 		s.writeJobTerminalJSON(w, requestID, route.Model, j)
 		return
 	}
@@ -211,6 +212,7 @@ func (s *Server) completeJobJSON(
 			}
 
 			s.writeTerminalEventJSON(w, requestID, route.Model, ev)
+
 			return
 		}
 	}
@@ -288,6 +290,7 @@ func (s *Server) writeTerminalEventJSON(
 				http.StatusInternalServerError,
 				"decode completed event: "+err.Error(),
 			)
+
 			return
 		}
 
@@ -434,7 +437,6 @@ func toolCallsOf(v any) []protocol.ToolCall {
 	}
 
 	b, err := json.Marshal(v)
-
 	if err != nil {
 		return nil
 	}
@@ -467,6 +469,7 @@ func (s *Server) completeDirectJSON(
 			http.StatusBadGateway,
 			"provider not configured: "+route.Provider,
 		)
+
 		return
 	}
 
@@ -537,6 +540,7 @@ func (s *Server) completeDirectJSON(
 		// AUD-38: структурированный маппинг ошибки провайдера
 		// (статус/тип/код/Retry-After).
 		writeProviderError(w, err)
+
 		return
 	}
 

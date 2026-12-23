@@ -37,6 +37,7 @@ func (leakProvider) Complete(
 	// Контракт Provider.Complete: канал закрывается по
 	// завершению/ошибке стрима (как у реальных провайдеров).
 	defer close(events)
+
 	for _, raw := range []string{
 		`data: {"choices":[{"delta":{"content":"hi"}}]}`,
 		`data: {"choices":[{"delta":{},"finish_reason":"stop"}]}`,
@@ -72,9 +73,11 @@ func TestNoGoroutineLeakUnderLoad(t *testing.T) {
 
 	runtime.GC()
 	time.Sleep(300 * time.Millisecond)
+
 	base := runtime.NumGoroutine()
 
 	var wg sync.WaitGroup
+
 	failures := 0
 
 	var mu sync.Mutex
@@ -84,6 +87,7 @@ func TestNoGoroutineLeakUnderLoad(t *testing.T) {
 
 		go func() {
 			defer wg.Done()
+
 			if code := doChatOnce(srv); code != http.StatusOK {
 				mu.Lock()
 				failures++
@@ -100,6 +104,7 @@ func TestNoGoroutineLeakUnderLoad(t *testing.T) {
 
 	runtime.GC()
 	time.Sleep(500 * time.Millisecond)
+
 	after := runtime.NumGoroutine()
 
 	// Допуск +10: фоновые пулы net/http могут задерживать

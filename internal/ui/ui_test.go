@@ -188,6 +188,7 @@ func TestSessionEndpoint(t *testing.T) {
 	}
 
 	var anon map[string]any
+
 	_ = json.Unmarshal(rec.Body.Bytes(), &anon)
 	if anon["authenticated"] != false {
 		t.Errorf("anon = %v", anon)
@@ -201,10 +202,12 @@ func TestSessionEndpoint(t *testing.T) {
 
 	req2 := httptest.NewRequest(http.MethodGet, "/ui/api/session", nil)
 	req2.AddCookie(&http.Cookie{Name: CookieName, Value: token})
+
 	rec2 := httptest.NewRecorder()
 	h.ServeHTTP(rec2, req2)
 
 	var auth map[string]any
+
 	_ = json.Unmarshal(rec2.Body.Bytes(), &auth)
 	if auth["authenticated"] != true || auth["user"] != "admin" {
 		t.Errorf("auth = %v", auth)
@@ -352,6 +355,7 @@ func TestTokenTampered(t *testing.T) {
 	} else {
 		sig[0] = 'A'
 	}
+
 	parts[1] = string(sig)
 
 	if _, _, err := s.parseToken(strings.Join(parts, ".")); err == nil {
@@ -423,6 +427,7 @@ func TestWorkerMetrics(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/ui/api/worker-metrics", nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("no session: status = %d, want 401", rec.Code)
 	}
@@ -438,6 +443,7 @@ func TestWorkerMetrics(t *testing.T) {
 	for _, c := range cookies {
 		req2.AddCookie(c)
 	}
+
 	rec2 := httptest.NewRecorder()
 	h.ServeHTTP(rec2, req2)
 
@@ -454,8 +460,10 @@ func TestWorkerMetrics(t *testing.T) {
 	for _, c := range cookies {
 		req3.AddCookie(c)
 	}
+
 	rec3 := httptest.NewRecorder()
 	hNoURL.ServeHTTP(rec3, req3)
+
 	if rec3.Code != http.StatusServiceUnavailable {
 		t.Fatalf("no worker url: status = %d, want 503", rec3.Code)
 	}
@@ -469,8 +477,10 @@ func TestWorkerMetrics(t *testing.T) {
 	for _, c := range cookies {
 		req4.AddCookie(c)
 	}
+
 	rec4 := httptest.NewRecorder()
 	hBad.ServeHTTP(rec4, req4)
+
 	if rec4.Code != http.StatusBadGateway {
 		t.Fatalf("bad worker: status = %d, want 502", rec4.Code)
 	}
@@ -493,6 +503,7 @@ func TestKafkaEndpoint(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/ui/api/kafka", nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
+
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("no session: status = %d, want 401", rec.Code)
 	}
@@ -502,6 +513,7 @@ func TestKafkaEndpoint(t *testing.T) {
 	for _, c := range loginCookies(t, h) {
 		req2.AddCookie(c)
 	}
+
 	rec2 := httptest.NewRecorder()
 	h.ServeHTTP(rec2, req2)
 
@@ -581,6 +593,7 @@ func TestBuildClusterInfoHA(t *testing.T) {
 	if info.HAStatus != "degraded" {
 		t.Errorf("2 brokers: status=%q, want degraded", info.HAStatus)
 	}
+
 	if !strings.Contains(info.HAReason, "3") {
 		t.Errorf("reason should mention 3: %q", info.HAReason)
 	}

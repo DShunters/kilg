@@ -22,6 +22,7 @@ func TestCapabilitiesOfDefault(t *testing.T) {
 	if !caps.ChatCompletions || !caps.Streaming {
 		t.Errorf("default caps: %+v", caps)
 	}
+
 	if caps.ToolCalling || caps.DeveloperRole || caps.Embeddings {
 		t.Errorf("default caps should be minimal: %+v", caps)
 	}
@@ -107,6 +108,7 @@ func TestApplyCapabilityMappingDeveloperRole(t *testing.T) {
 	if len(msgs) != 3 {
 		t.Fatalf("messages lost: %d", len(msgs))
 	}
+
 	const roleSystem = "system"
 
 	if msgs[0].Role != roleSystem || msgs[2].Role != roleSystem {
@@ -135,9 +137,9 @@ func TestApplyCapabilityMappingTokenPrecedence(t *testing.T) {
 	ApplyCapabilityMapping(obj, Capabilities{DeveloperRole: true})
 
 	if _, ok := obj["max_tokens"]; ok {
-
 		t.Error("max_tokens should be removed")
 	}
+
 	if string(obj["max_completion_tokens"]) != "200" {
 		t.Error("max_completion_tokens lost")
 	}
@@ -145,6 +147,7 @@ func TestApplyCapabilityMappingTokenPrecedence(t *testing.T) {
 	// Только max_tokens — остаётся.
 	obj2 := parseMap(t, `{"max_tokens":100}`)
 	ApplyCapabilityMapping(obj2, Capabilities{DeveloperRole: true})
+
 	if _, ok := obj2["max_tokens"]; !ok {
 		t.Error("max_tokens alone should stay")
 	}
@@ -167,6 +170,7 @@ func TestApplyCapabilityMappingPreservesUnknown(t *testing.T) {
 	if err := json.Unmarshal(obj["messages"], &msgs); err != nil {
 		t.Fatalf("messages: %v", err)
 	}
+
 	if string(msgs[0]["vendor_x"]) != "1" {
 		t.Error("vendor field in message lost")
 	}
@@ -207,15 +211,19 @@ func TestParseProviderErrorBodyOpenAIForm(t *testing.T) {
 	if pErr.StatusCode != 404 {
 		t.Errorf("status = %d", pErr.StatusCode)
 	}
+
 	if pErr.Body.Message != "Model not found" {
 		t.Errorf("message = %q", pErr.Body.Message)
 	}
+
 	if pErr.Body.Type != protocol.ErrTypeInvalidRequest {
 		t.Errorf("type = %q", pErr.Body.Type)
 	}
+
 	if pErr.Body.Code == nil || *pErr.Body.Code != "model_not_found" {
 		t.Errorf("code = %v", pErr.Body.Code)
 	}
+
 	if pErr.Error() != "Model not found" {
 		t.Errorf("Error() = %q", pErr.Error())
 	}
@@ -227,9 +235,11 @@ func TestParseProviderErrorBodyPlainText(t *testing.T) {
 	if pErr.Body.Message != "upstream boom" {
 		t.Errorf("message = %q", pErr.Body.Message)
 	}
+
 	if pErr.Body.Type != protocol.ErrTypeUpstream {
 		t.Errorf("type = %q", pErr.Body.Type)
 	}
+
 	if !pErr.IsRetryableErr() {
 		t.Error("500 should be retryable")
 	}
@@ -244,12 +254,15 @@ func TestParseRetryAfter(t *testing.T) {
 	if d := parseRetryAfter(""); d != 0 {
 		t.Errorf("empty = %v", d)
 	}
+
 	if d := parseRetryAfter("120"); d.Seconds() != 120 {
 		t.Errorf("seconds = %v", d)
 	}
+
 	if d := parseRetryAfter("-5"); d != 0 {
 		t.Errorf("negative = %v", d)
 	}
+
 	if d := parseRetryAfter("garbage"); d != 0 {
 		t.Errorf("garbage = %v", d)
 	}

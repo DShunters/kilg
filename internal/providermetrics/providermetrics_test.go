@@ -95,7 +95,6 @@ func gatherIndex(
 	t.Helper()
 
 	families, err := reg.Gather()
-
 	if err != nil {
 		t.Fatalf("gather: %v", err)
 	}
@@ -288,6 +287,7 @@ func TestScraperStaleSnapshotKept(t *testing.T) {
 			if attempts == 1 {
 				_, _ = w.Write([]byte(
 					"# TYPE llamacpp:gauge gauge\nllamacpp:gauge 7\n"))
+
 				return
 			}
 
@@ -408,6 +408,7 @@ func TestScraperParallelIsolation(t *testing.T) {
 			case <-time.After(2 * time.Second):
 			case <-r.Context().Done():
 			}
+
 			_, _ = w.Write([]byte("llamacpp:requests_processing 0\n"))
 		},
 	))
@@ -462,13 +463,16 @@ func upGaugesByProvider(
 		if f.GetName() != "provider_metrics_up" {
 			continue
 		}
+
 		for _, m := range f.GetMetric() {
 			prov := ""
+
 			for _, l := range m.GetLabel() {
 				if l.GetName() == "provider" {
 					prov = l.GetValue()
 				}
 			}
+
 			up[prov] = m.GetGauge().GetValue()
 		}
 	}

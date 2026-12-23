@@ -29,6 +29,7 @@ func TestWriteEventWithID(t *testing.T) {
 	if !strings.HasPrefix(body, "id: 01K7REQ-0000000005\n") {
 		t.Errorf("body missing id line: %q", body)
 	}
+
 	if !strings.Contains(body, "data: {\"a\":1}\n\n") {
 		t.Errorf("body missing data line: %q", body)
 	}
@@ -53,6 +54,7 @@ func TestWriteDone(t *testing.T) {
 	if err := WriteDone(rec, nil); err != nil {
 		t.Fatalf("WriteDone: %v", err)
 	}
+
 	if rec.Body.String() != "data: [DONE]\n\n" {
 		t.Errorf("body = %q", rec.Body.String())
 	}
@@ -61,9 +63,11 @@ func TestWriteDone(t *testing.T) {
 func TestSSEHeaders(t *testing.T) {
 	rec := httptest.NewRecorder()
 	SSEHeaders(rec)
+
 	if got := rec.Header().Get("Content-Type"); got != "text/event-stream" {
 		t.Errorf("content-type = %q", got)
 	}
+
 	if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
 		t.Errorf("cache-control = %q", got)
 	}
@@ -88,6 +92,7 @@ func TestStreamCloseIsIdempotent(t *testing.T) {
 
 func TestDispatcherDefaultBuffer(t *testing.T) {
 	d := NewDispatcher(0)
+
 	s := d.Register("REQ")
 	if cap(s.Ch) != 1024 {
 		t.Errorf("buffer = %d, want 1024", cap(s.Ch))
@@ -137,6 +142,7 @@ func TestParseSEETraillingWithoutBlankLine(t *testing.T) {
 	if !errors.Is(err, io.EOF) {
 		t.Fatalf("err = %v, want io.EOF", err)
 	}
+
 	if data != "tail" {
 		t.Errorf("data = %q, want tail", data)
 	}

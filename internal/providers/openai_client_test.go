@@ -66,6 +66,7 @@ func TestBuildBodyPreservesExtra(t *testing.T) {
 	if err := json.Unmarshal(obj["model"], &model); err != nil {
 		t.Fatalf("model: %v", err)
 	}
+
 	if model != "override-model" {
 		t.Errorf("model = %q, want override-model", model)
 	}
@@ -74,6 +75,7 @@ func TestBuildBodyPreservesExtra(t *testing.T) {
 	if err := json.Unmarshal(obj["stream"], &stream); err != nil {
 		t.Fatalf("stream: %v", err)
 	}
+
 	if !stream {
 		t.Errorf("stream = %v, want true", stream)
 	}
@@ -81,6 +83,7 @@ func TestBuildBodyPreservesExtra(t *testing.T) {
 	if _, ok := obj["temperature"]; !ok {
 		t.Errorf("temperature not preserved: %s", body)
 	}
+
 	if _, ok := obj["custom_param"]; !ok {
 		t.Errorf("custom_param not preserved: %s", body)
 	}
@@ -114,12 +117,15 @@ func TestBuildBodyFallbackWithoutExtra(t *testing.T) {
 	if err := json.Unmarshal(body, &obj); err != nil {
 		t.Fatalf("unmarshal body: %v", err)
 	}
+
 	if obj.Model != "m" {
 		t.Errorf("model = %q", obj.Model)
 	}
+
 	if obj.Stream {
 		t.Errorf("stream = true, want false")
 	}
+
 	if len(obj.Messages) != 2 || obj.Messages[1].Content != roleUser {
 		t.Errorf("messages = %+v", obj.Messages)
 	}
@@ -146,9 +152,11 @@ func TestBuildNonStreamingBodyForcesStreamFalse(t *testing.T) {
 	if err := json.Unmarshal(obj["stream"], &stream); err != nil {
 		t.Fatalf("stream: %v", err)
 	}
+
 	if stream {
 		t.Errorf("stream = true, want false")
 	}
+
 	if _, ok := obj["temperature"]; !ok {
 		t.Errorf("temperature not preserved: %s", body)
 	}
@@ -158,6 +166,7 @@ func TestRawMessageToString(t *testing.T) {
 	if got := rawMessageToString(nil); got != "" {
 		t.Errorf("nil raw = %q, want empty", got)
 	}
+
 	if got := rawMessageToString(json.RawMessage(`"hello"`)); got != "hello" {
 		t.Errorf("json string = %q, want hello", got)
 	}
@@ -177,6 +186,7 @@ func TestMustJSONRaw(t *testing.T) {
 	if err := json.Unmarshal(mustJSONRaw(`a"b`), &got); err != nil {
 		t.Fatalf("mustJSONRaw: %v", err)
 	}
+
 	if got != `a"b` {
 		t.Errorf("round trip = %q", got)
 	}
@@ -200,6 +210,7 @@ func TestReadSSEDataSingleAndMulti(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first read: %v", err)
 	}
+
 	if first != `{"a":1}` {
 		t.Errorf("first = %q", first)
 	}
@@ -208,6 +219,7 @@ func TestReadSSEDataSingleAndMulti(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second read: %v", err)
 	}
+
 	if second != "line1\nline2" {
 		t.Errorf("second = %q, want joined multi-line", second)
 	}
@@ -216,6 +228,7 @@ func TestReadSSEDataSingleAndMulti(t *testing.T) {
 	if err != nil {
 		t.Fatalf("done read: %v", err)
 	}
+
 	if done != "[DONE]" {
 		t.Errorf("done = %q", done)
 	}
@@ -233,19 +246,23 @@ func TestReadSSEDataTrailingDataWithoutNewline(t *testing.T) {
 	if !errors.Is(err, io.EOF) {
 		t.Fatalf("expected EOF, got %v", err)
 	}
+
 	if data != "tail" {
 		t.Errorf("data = %q, want tail", data)
 	}
 }
 
 func TestCompleteSyncSuccess(t *testing.T) {
-	var gotAuth string
-	var gotPath string
+	var (
+		gotAuth string
+		gotPath string
+	)
 
 	srv := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			gotAuth = r.Header.Get("Authorization")
 			gotPath = r.URL.Path
+
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{
 				"id":"cmpl-1",
@@ -273,22 +290,28 @@ func TestCompleteSyncSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CompleteSync: %v", err)
 	}
+
 	if gotPath != "/chat/completions" {
 		t.Errorf("path = %q", gotPath)
 	}
+
 	if gotAuth != "Bearer secret-key" {
 		t.Errorf("authorization = %q", gotAuth)
 	}
+
 	if resp.ID != "cmpl-1" {
 		t.Errorf("id = %q", resp.ID)
 	}
+
 	var content string
 	if err := json.Unmarshal(resp.Choices[0].Message.Content, &content); err != nil {
 		t.Fatalf("content: %v", err)
 	}
+
 	if content != "Hello" {
 		t.Errorf("content = %q", content)
 	}
+
 	if resp.Usage == nil || resp.Usage.TotalTokens != 3 {
 		t.Errorf("usage = %+v", resp.Usage)
 	}
@@ -312,6 +335,7 @@ func TestCompleteSyncNonRetryable401(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error")
 	}
+
 	if !errors.Is(err, ErrNonRetryable) {
 		t.Errorf("401 must be non-retryable, got %v", err)
 	}
@@ -335,6 +359,7 @@ func TestCompleteSyncRetryable500(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error")
 	}
+
 	if errors.Is(err, ErrNonRetryable) {
 		t.Errorf("500 must be retryable, got %v", err)
 	}
@@ -411,20 +436,25 @@ func TestCompleteNonStreamingConvertsToChunks(t *testing.T) {
 	if len(got) != 3 {
 		t.Fatalf("events = %d, want 3 (content + finish + done)", len(got))
 	}
+
 	if got[0].Type != EventRawSSE || !strings.Contains(got[0].Raw, "Answer text") {
 		t.Errorf("first chunk = %q", got[0].Raw)
 	}
+
 	if got[1].Type != EventRawSSE || !strings.Contains(got[1].Raw, `"finish_reason":"length"`) {
 		t.Errorf("finish chunk = %q", got[1].Raw)
 	}
+
 	if got[2].Type != EventDone {
 		t.Errorf("last event = %q, want done", got[2].Type)
 	}
 }
 
 func TestCompleteStreamingPassthrough(t *testing.T) {
-	const chunk1 = `{"choices":[{"delta":{"reasoning_content":"think"}}]}`
-	const chunk2 = `{"choices":[{"delta":{"content":"Hi"}}]}`
+	const (
+		chunk1 = `{"choices":[{"delta":{"reasoning_content":"think"}}]}`
+		chunk2 = `{"choices":[{"delta":{"content":"Hi"}}]}`
+	)
 
 	srv := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
@@ -432,13 +462,19 @@ func TestCompleteStreamingPassthrough(t *testing.T) {
 				t.Errorf("accept = %q, want text/event-stream",
 					r.Header.Get("Accept"))
 			}
+
 			w.Header().Set("Content-Type", "text/event-stream")
 			fl := w.(http.Flusher)
 			_, _ = fmt.Fprintf(w, "data: %s\n\n", chunk1)
+
 			fl.Flush()
+
 			_, _ = fmt.Fprintf(w, "data: %s\n\n", chunk2)
+
 			fl.Flush()
+
 			_, _ = w.Write([]byte("data: [DONE]\n\n"))
+
 			fl.Flush()
 		}))
 	defer srv.Close()
@@ -462,12 +498,15 @@ func TestCompleteStreamingPassthrough(t *testing.T) {
 	if len(got) != 3 {
 		t.Fatalf("events = %d, want 3 (raw + raw + done)", len(got))
 	}
+
 	if got[0].Type != EventRawSSE || got[0].Raw != chunk1 {
 		t.Errorf("first raw = %q, want verbatim %q", got[0].Raw, chunk1)
 	}
+
 	if got[1].Type != EventRawSSE || got[1].Raw != chunk2 {
 		t.Errorf("second raw = %q, want verbatim %q", got[1].Raw, chunk2)
 	}
+
 	if got[2].Type != EventDone {
 		t.Errorf("last = %q, want done", got[2].Type)
 	}
@@ -479,6 +518,7 @@ func TestCompleteStreamingIdleTimeout(t *testing.T) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			fl := w.(http.Flusher)
 			_, _ = w.Write([]byte("data: {\"first\":true}\n\n"))
+
 			fl.Flush()
 			// Stay silent longer than the idle timeout, then close
 			// the stream so the client read fails.
@@ -499,6 +539,7 @@ func TestCompleteStreamingIdleTimeout(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected idle timeout error")
 	}
+
 	if !strings.Contains(err.Error(), "idle timeout") {
 		t.Errorf("err = %v, want idle timeout", err)
 	}
@@ -525,12 +566,15 @@ func TestIsRetryable(t *testing.T) {
 	if IsRetryable(nil) {
 		t.Error("nil must not be retryable")
 	}
+
 	if IsRetryable(ErrNonRetryable) {
 		t.Error("ErrNonRetryable must not be retryable")
 	}
+
 	if !IsRetryable(errors.New("timeout")) {
 		t.Error("plain error must be retryable")
 	}
+
 	wrapped := fmt.Errorf("outer: %w", ErrNonRetryable)
 	if IsRetryable(wrapped) {
 		t.Error("wrapped ErrNonRetryable must not be retryable")

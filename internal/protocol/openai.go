@@ -49,16 +49,21 @@ type ChatMessage struct {
 // UnmarshalJSON preserves unknown fields.
 func (m *ChatMessage) UnmarshalJSON(b []byte) error {
 	type alias ChatMessage
+
 	var a alias
 	if err := json.Unmarshal(b, &a); err != nil {
 		return err
 	}
+
 	*m = ChatMessage(a)
+
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(b, &fields); err != nil {
 		return err
 	}
+
 	m.Extra = map[string]json.RawMessage{}
+
 	for k, v := range fields {
 		switch k {
 		case "role", "content", "name", "tool_call_id", "refusal":
@@ -66,28 +71,34 @@ func (m *ChatMessage) UnmarshalJSON(b []byte) error {
 			m.Extra[k] = v
 		}
 	}
+
 	return nil
 }
 
 // MarshalJSON emits known and preserved unknown fields.
 func (m ChatMessage) MarshalJSON() ([]byte, error) {
 	type alias ChatMessage
+
 	base, err := json.Marshal(alias(m))
 	if err != nil {
 		return nil, err
 	}
+
 	if len(m.Extra) == 0 {
 		return base, nil
 	}
+
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(base, &obj); err != nil {
 		return nil, err
 	}
+
 	for k, v := range m.Extra {
 		if _, ok := obj[k]; !ok {
 			obj[k] = v
 		}
 	}
+
 	return json.Marshal(obj)
 }
 
@@ -133,16 +144,21 @@ type ChatRequest struct {
 // UnmarshalJSON preserves unknown fields.
 func (r *ChatRequest) UnmarshalJSON(b []byte) error {
 	type alias ChatRequest
+
 	var a alias
 	if err := json.Unmarshal(b, &a); err != nil {
 		return err
 	}
+
 	*r = ChatRequest(a)
+
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(b, &fields); err != nil {
 		return err
 	}
+
 	r.Extra = map[string]json.RawMessage{}
+
 	for k, v := range fields {
 		switch k {
 		case "model", "messages", "stream", "temperature", "top_p",
@@ -157,28 +173,34 @@ func (r *ChatRequest) UnmarshalJSON(b []byte) error {
 			r.Extra[k] = v
 		}
 	}
+
 	return nil
 }
 
 // MarshalJSON emits known and preserved unknown fields.
 func (r ChatRequest) MarshalJSON() ([]byte, error) {
 	type alias ChatRequest
+
 	base, err := json.Marshal(alias(r))
 	if err != nil {
 		return nil, err
 	}
+
 	if len(r.Extra) == 0 {
 		return base, nil
 	}
+
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(base, &obj); err != nil {
 		return nil, err
 	}
+
 	for k, v := range r.Extra {
 		if _, ok := obj[k]; !ok {
 			obj[k] = v
 		}
 	}
+
 	return json.Marshal(obj)
 }
 
@@ -261,14 +283,18 @@ func MergeToolCallDeltas(dst []ToolCall, src []ToolCall) []ToolCall {
 			if s.ID != "" {
 				dst[i].ID = s.ID
 			}
+
 			if s.Type != "" {
 				dst[i].Type = s.Type
 			}
+
 			if s.Function.Name != "" {
 				dst[i].Function.Name = s.Function.Name
 			}
+
 			dst[i].Function.Arguments += s.Function.Arguments
 			merged = true
+
 			break
 		}
 
