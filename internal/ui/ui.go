@@ -26,6 +26,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kafka-llm-gateway/gateway/internal/kafka"
@@ -130,6 +131,9 @@ type Config struct {
 	// Kafka — настройки Kafka для UI-страницы (отображение +
 	// зонд кластера).
 	Kafka KafkaSettings
+	// Restart — hook перезапуска gateway (AUD-41): включает
+	// draining и будит main (self-reexec). nil — endpoint 503.
+	Restart func()
 	// WorkerMetricsURL — worker /metrics для Kafka-дашборда
 	// (UI_WORKER_METRICS_URL): kafka_consumer_lag экспортируется
 	// только worker'ом. Пустая строка — endpoint выключен (503).
@@ -145,6 +149,11 @@ type Server struct {
 	static       fs.FS
 	workerClient *http.Client
 	loginLimiter *loginLimiter
+
+	// restarting/workerRestarting — защита от повторного
+	// перезапуска (AUD-41): второй вызов получает 409.
+	restarting       atomic.Bool
+	workerRestarting atomic.Bool
 
 	// hotMu защищает hot-применяемые настройки UI (AUD-37
 	// Settings): учётные данные и TTL меняются без рестарта —
@@ -230,6 +239,10 @@ func (s *Server) handleAPI(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	if s.handleRestartRoute(w, r) {
+		return
+	}
+
 	switch r.URL.Path {
 	case apiPrefix + "login":
 		s.requireMethod(w, r, http.MethodPost)
@@ -288,6 +301,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if req.Username == "" || req.Password == "" {
 		writeJSONError(w, http.StatusBadRequest,
 			"username and password are required")
+
 		return
 	}
 
@@ -299,6 +313,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", "60")
 		writeJSONError(w, http.StatusTooManyRequests,
 			"too many login attempts, try later")
+
 		return
 	}
 
@@ -312,6 +327,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError,
 			"session error")
+
 		return
 	}
 
@@ -519,6 +535,7 @@ func buildClusterInfo(
 		info.HAStatus = "unavailable"
 		info.HAReason = probeErr.Error()
 		info.Error = probeErr.Error()
+
 		return info
 	}
 
@@ -563,6 +580,184 @@ func (s *Server) requireSession(
 	writeJSONError(w, http.StatusUnauthorized, "authentication required")
 
 	return false
+}
+
+// handleRestartRoute маршрутизирует endpoint'ы перезапуска
+// (AUD-41); true — путь обработан.
+func (s *Server) handleRestartRoute(
+	w http.ResponseWriter,
+	r *http.Request,
+) bool {
+	switch r.URL.Path {
+	case apiPrefix + "restart":
+		s.requireMethod(w, r, http.MethodPost)
+		s.handleRestartGateway(w, r)
+
+		return true
+	case apiPrefix + "restart/worker":
+		s.requireMethod(w, r, http.MethodPost)
+		s.handleRestartWorker(w, r)
+
+		return true
+	case apiPrefix + "worker/health":
+		s.requireMethod(w, r, http.MethodGet)
+		s.handleWorkerHealth(w, r)
+
+		return true
+	default:
+		return false
+	}
+}
+
+// handleRestartGateway перезапускает gateway (AUD-41): включает
+// draining (новые запросы — 503 restarting) и будит main, который
+// .drain'ит активные запросы и делает syscall.Exec себя же.
+func (s *Server) handleRestartGateway(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	if !s.requireSession(w, r) {
+		return
+	}
+
+	if s.cfg.Restart == nil {
+		writeJSONError(
+			w, http.StatusServiceUnavailable,
+			"restart hook not configured",
+		)
+
+		return
+	}
+
+	if !s.restarting.CompareAndSwap(false, true) {
+		writeJSONError(
+			w, http.StatusConflict, "gateway already restarting",
+		)
+
+		return
+	}
+
+	s.cfg.Restart()
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"restarting": true,
+		"component":  "gateway",
+	})
+}
+
+// handleRestartWorker просит worker перезапустить себя
+// (AUD-41) через его /admin/restart; ошибка связи — 502 и
+// сброс флага (повтор доступен).
+func (s *Server) handleRestartWorker(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	if !s.requireSession(w, r) {
+		return
+	}
+
+	if s.cfg.WorkerMetricsURL == "" {
+		writeJSONError(
+			w, http.StatusServiceUnavailable,
+			"worker URL not configured",
+		)
+
+		return
+	}
+
+	if !s.workerRestarting.CompareAndSwap(false, true) {
+		writeJSONError(
+			w, http.StatusConflict, "worker already restarting",
+		)
+
+		return
+	}
+
+	req, err := http.NewRequestWithContext(
+		r.Context(), http.MethodPost,
+		workerAdminBase(s.cfg.WorkerMetricsURL)+"/admin/restart",
+		nil,
+	)
+	if err != nil {
+		s.workerRestarting.Store(false)
+		writeJSONError(w, http.StatusBadGateway, "invalid worker URL")
+
+		return
+	}
+
+	resp, err := s.workerClient.Do(req)
+	if err != nil {
+		s.workerRestarting.Store(false)
+		writeJSONError(w, http.StatusBadGateway, "worker unreachable")
+
+		return
+	}
+
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		s.workerRestarting.Store(false)
+		writeJSONError(
+			w, http.StatusBadGateway,
+			"worker restart rejected: "+resp.Status,
+		)
+
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"restarting": true,
+		"component":  "worker",
+	})
+}
+
+// handleWorkerHealth проксирует worker /health (AUD-41): UI
+// поллит его после перезапуска worker'а.
+func (s *Server) handleWorkerHealth(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	if !s.requireSession(w, r) {
+		return
+	}
+
+	if s.cfg.WorkerMetricsURL == "" {
+		writeJSONError(
+			w, http.StatusServiceUnavailable,
+			"worker URL not configured",
+		)
+
+		return
+	}
+
+	req, err := http.NewRequestWithContext(
+		r.Context(), http.MethodGet,
+		workerAdminBase(s.cfg.WorkerMetricsURL)+"/health",
+		nil,
+	)
+	if err != nil {
+		writeJSONError(w, http.StatusBadGateway, "invalid worker URL")
+
+		return
+	}
+
+	resp, err := s.workerClient.Do(req)
+	if err != nil {
+		writeJSONError(w, http.StatusBadGateway, "worker unreachable")
+
+		return
+	}
+
+	defer resp.Body.Close()
+
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, resp.Body)
+}
+
+// workerAdminBase — base URL worker'а из WorkerMetricsURL
+// (суффикс /metrics отбрасывается).
+func workerAdminBase(metricsURL string) string {
+	return strings.TrimSuffix(metricsURL, "/metrics")
 }
 
 // handleWorkerMetrics проксирует worker /metrics (AUD-37):
@@ -685,6 +880,7 @@ func (s *Server) serveStatic(
 		}
 
 		writeJSONError(w, http.StatusNotFound, "not found")
+
 		return
 	}
 

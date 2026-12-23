@@ -150,7 +150,10 @@ function renderServerSettings(host, data, saveResp, fieldErrors) {
     }
     let html = '<div class="card" style="margin-bottom:14px">' +
         '<div class="card-head"><h3>Серверные настройки (gateway)</h3>' +
-        '<button class="btn" id="serverSave" type="button">Сохранить в .env</button></div>' +
+        '<button class="btn" id="serverSave" type="button">Сохранить в .env</button>' +
+        '<button class="btn" id="restartGateway" type="button" style="margin-left:6px">Перезапуск gateway</button>' +
+        '<button class="btn" id="restartWorker" type="button" style="margin-left:6px">Перезапуск worker</button>' +
+        '<span class="muted small" id="restartStatus" style="margin-left:8px"></span></div>' +
         '<p class="muted small">Изменения сохраняются в файл ' +
         "<code>" + esc(data.env_file) + "</code> " +
         (data.env_file_exists ? "" : "(файл будет создан) ") +
@@ -181,6 +184,153 @@ function renderServerSettings(host, data, saveResp, fieldErrors) {
     host.innerHTML = html;
     wireEmbedEditor(host);
     wireTargetsEditor(host);
+    wireRestartButtons(host);
+}
+// ---------- Перезапуск компонентов (AUD-41) ----------
+/** Подтверждение перезапуска: модальное окно, Promise<bool>. */
+function confirmRestart(title, text) {
+    return new Promise((resolve) => {
+        const ov = document.createElement("div");
+        ov.style.cssText =
+            "position:fixed;inset:0;background:rgba(0,0,0,.55);" +
+                "display:flex;align-items:center;justify-content:center;z-index:50";
+        ov.innerHTML =
+            '<div class="card" style="max-width:520px;margin:16px">' +
+                '<div class="card-head"><h3>' + esc(title) + "</h3></div>" +
+                '<p class="small">' + esc(text) + "</p>" +
+                '<div style="display:flex;gap:8px;justify-content:flex-end">' +
+                '<button class="btn" data-act="cancel" type="button">Отмена</button>' +
+                '<button class="btn" data-act="ok" type="button">Перезапустить</button>' +
+                "</div></div>";
+        ov.addEventListener("click", (e) => {
+            const btn = e.target.closest("[data-act]");
+            if (!btn)
+                return;
+            ov.remove();
+            resolve(btn.dataset["act"] === "ok");
+        });
+        document.body.appendChild(ov);
+    });
+}
+/** POST перезапуска + статус + поллинг восстановления. */
+async function doRestart(path, status, reloadPage) {
+    if (status)
+        status.textContent = "отправляю…";
+    try {
+        const resp = await fetch(path, {
+            method: "POST",
+            credentials: "same-origin",
+        });
+        if (resp.status === 409) {
+            if (status)
+                status.textContent = "перезапуск уже идёт";
+            return;
+        }
+        if (!resp.ok) {
+            const text = await resp.text();
+            if (status)
+                status.textContent = "ошибка: " + text.slice(0, 140);
+            return;
+        }
+        if (status) {
+            status.textContent = reloadPage
+                ? "gateway перезапускается…"
+                : "worker перезапускается…";
+        }
+        if (reloadPage) {
+            pollGatewayRestart(status);
+        }
+        else {
+            pollWorkerRestart(status);
+        }
+    }
+    catch (e) {
+        if (status)
+            status.textContent = "ошибка сети: " + String(e);
+    }
+}
+/** Поллинг gateway: 503 restarting / сеть — ждём; 200 — reload. */
+function pollGatewayRestart(status) {
+    let tries = 0;
+    const timer = window.setInterval(async () => {
+        tries += 1;
+        if (tries > 80) {
+            window.clearInterval(timer);
+            if (status)
+                status.textContent = "gateway не отвечает — проверьте лог";
+            return;
+        }
+        try {
+            const resp = await fetch("/ui/api/session", {
+                cache: "no-store",
+                credentials: "same-origin",
+            });
+            if (resp.ok) {
+                window.clearInterval(timer);
+                if (status)
+                    status.textContent = "gateway перезапущен";
+                window.setTimeout(() => window.location.reload(), 400);
+            }
+            // 503 restarting и сетевые ошибки — продолжаем ждать.
+        }
+        catch {
+            // listener ещё закрыт — продолжаем ждать.
+        }
+    }, 1500);
+}
+/** Поллинг worker через proxy gateway'а. */
+function pollWorkerRestart(status) {
+    let tries = 0;
+    const timer = window.setInterval(async () => {
+        tries += 1;
+        if (tries > 80) {
+            window.clearInterval(timer);
+            if (status)
+                status.textContent = "worker не отвечает — проверьте лог";
+            return;
+        }
+        try {
+            const resp = await fetch("/ui/api/worker/health", {
+                cache: "no-store",
+                credentials: "same-origin",
+            });
+            if (resp.ok) {
+                window.clearInterval(timer);
+                if (status)
+                    status.textContent = "worker перезапущен";
+            }
+        }
+        catch {
+            // worker ещё поднимается — продолжаем ждать.
+        }
+    }, 1500);
+}
+/** Кнопки перезапуска и их обработчики. */
+function wireRestartButtons(host) {
+    const status = host.querySelector("#restartStatus");
+    const gwText = "Gateway закроет listener, доработает активные запросы (до 30s), " +
+        "остановит consumer и flush'нет producer, затем заменит образ " +
+        "процесса собой же (syscall.Exec). UI будет кратковременно недоступен.";
+    const wkText = "Worker перестанет брать новые задачи из Kafka (offset'ы уже " +
+        "закоммичены), доработает активные (до 30s), закроет lag-экспортер " +
+        "и producer, затем заменит образ процесса собой же. Gateway " +
+        "продолжит работать, задачи подождут в Kafka.";
+    const doGateway = async () => {
+        if (!(await confirmRestart("Перезапуск gateway", gwText)))
+            return;
+        await doRestart("/ui/api/restart", status, true);
+    };
+    const doWorker = async () => {
+        if (!(await confirmRestart("Перезапуск worker", wkText)))
+            return;
+        await doRestart("/ui/api/restart/worker", status, false);
+    };
+    host.querySelector("#restartGateway")
+        ?.addEventListener("click", () => void doGateway());
+    host.querySelector("#bannerRestart")
+        ?.addEventListener("click", () => void doGateway());
+    host.querySelector("#restartWorker")
+        ?.addEventListener("click", () => void doWorker());
 }
 /** Баннер результата сохранения. */
 function saveBanner(r) {
@@ -195,6 +345,7 @@ function saveBanner(r) {
             '<div class="alert-row warn" style="margin-top:6px"><span class="dot warn"></span>' +
                 "Требуется перезапуск gateway: " +
                 esc(r.restart_required.join(", ")) +
+                ' <button class="btn" id="bannerRestart" type="button" style="margin-left:8px">Перезапустить gateway</button>' +
                 "</div>";
     }
     if (r.skipped.length > 0) {

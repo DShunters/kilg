@@ -185,11 +185,20 @@ func (s *Server) handleSettingsPut(
 	for k := range req.Values {
 		keys = append(keys, k)
 	}
+
 	sort.Strings(keys)
 
 	changes, skipped, errorsMap := validateSettingsChanges(
 		keys, s.inheritCompositeSecrets(req.Values),
 	)
+
+	// AUD-41: после записи .env синхронизируем env процесса —
+	// иначе перезапуск (syscall.Exec наследует env процесса)
+	// поднял бы старые значения restart-required ключей.
+
+	for k, v := range changes {
+		_ = os.Setenv(k, v)
+	}
 
 	resp := SettingsSaveResponse{
 		Saved:           []string{},
@@ -312,6 +321,7 @@ func inheritTargetKeys(newRaw string, current string) string {
 	}
 
 	currentByKey := make(map[string]string)
+
 	for _, seg := range strings.Split(current, ";") {
 		parts := strings.Split(strings.TrimSpace(seg), "|")
 		if len(parts) >= 3 && strings.TrimSpace(parts[2]) != "" {
@@ -353,25 +363,30 @@ func (s *Server) applyHot(key string, value string) error {
 		s.hotMu.Lock()
 		s.hotUser = value
 		s.hotMu.Unlock()
+
 		return nil
 	case "UI_ADMIN_PASSWORD":
 		s.hotMu.Lock()
 		s.hotPassword = value
 		s.hotMu.Unlock()
+
 		return nil
 	case "UI_SESSION_TTL":
 		d, err := time.ParseDuration(value)
 		if err != nil {
 			return fmt.Errorf("UI_SESSION_TTL: %w", err)
 		}
+
 		s.hotMu.Lock()
 		s.hotTTL = d
 		s.hotMu.Unlock()
+
 		return nil
 	default:
 		if s.cfg.ApplyHot == nil {
 			return fmt.Errorf("hot apply не поддерживается для %s", key)
 		}
+
 		return s.cfg.ApplyHot(key, value)
 	}
 }

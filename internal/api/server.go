@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kafka-llm-gateway/gateway/internal/config"
@@ -52,6 +53,10 @@ type Server struct {
 	// extraAuth — дополнительная авторизация (UI-сессия, AUD-37);
 	// nil — только API_KEYS.
 	extraAuth func(*http.Request) bool
+
+	// draining — режим перезапуска (AUD-41): новые запросы
+	// получают 503 restarting, активные дорабатываются.
+	draining atomic.Bool
 }
 
 // idemEntry — запись идемпотентности с временем истечения (AUD-09).
@@ -95,6 +100,35 @@ func NewServer(
 	}
 }
 
+// SetDraining включает режим перезапуска (AUD-41): новые
+// запросы получают 503, активные дорабатываются (drain).
+func (s *Server) SetDraining(v bool) {
+	s.draining.Store(v)
+}
+
+// withDraining отклоняет новые запросы во время перезапуска
+// (AUD-41): 503 с кодом restarting — клиент (UI) по нему
+// отличает перезапуск от отказа и ждёт восстановления.
+func (s *Server) withDraining(next http.Handler) http.Handler {
+	return http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			if s.draining.Load() {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+					"error": map[string]any{
+						"message": "gateway is restarting",
+						"type":    "invalid_request_error",
+						"code":    "restarting",
+					},
+				})
+
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		},
+	)
+}
+
 // SetMetricsHandler wires the Prometheus handler for /metrics.
 func (s *Server) SetMetricsHandler(h http.Handler) { s.metricsHandler = h }
 
@@ -135,10 +169,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/embeddings", s.handleEmbeddings)
 	mux.HandleFunc("POST /v1/responses", s.handleResponses)
 
-	return s.withAuth(withLogging(s.log, withCORS(mux)))
+	return s.withDraining(
+		s.withAuth(withLogging(s.log, withCORS(mux))),
+	)
 }
 
-// withCORS adds CORS headers for browser clients
+// withCORS adds CORS headers for browser clients.
 func withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
@@ -162,6 +198,7 @@ func withCORS(next http.Handler) http.Handler {
 func withLogging(log *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+
 		next.ServeHTTP(w, r)
 		log.Debug("http",
 			"method", r.Method,
@@ -179,16 +216,19 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 	if len(s.cfg.APIKeys) == 0 {
 		return next
 	}
+
 	allowed := map[string]struct{}{}
 	for _, k := range s.cfg.APIKeys {
 		allowed[k] = struct{}{}
 	}
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Health/metrics endpoints are open.
 		if isPublicEndpoint(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
+
 		auth := r.Header.Get("Authorization")
 		token := bearerToken(auth)
 
@@ -231,6 +271,7 @@ func isPublicEndpoint(path string) bool {
 			return true
 		}
 	}
+
 	return false
 }
 

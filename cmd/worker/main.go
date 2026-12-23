@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -18,6 +19,10 @@ import (
 	"github.com/kafka-llm-gateway/gateway/internal/observability"
 	"github.com/kafka-llm-gateway/gateway/internal/providers/heavy"
 	"github.com/kafka-llm-gateway/gateway/internal/worker"
+
+	"sync/atomic"
+
+	"github.com/kafka-llm-gateway/gateway/internal/restart"
 )
 
 func main() {
@@ -46,7 +51,6 @@ func main() {
 		)
 		os.Exit(1)
 	}
-	defer producer.Close()
 
 	topics := kafka.Topics{
 		Requests:  cfg.KafkaRequestTopic,
@@ -105,6 +109,33 @@ func main() {
 		},
 	)
 
+	// AUD-41: перезапуск worker'а из UI (через proxy gateway'а).
+	// Ответ уходит до drain'а: main будится каналом restartCh.
+	restartCh := make(chan struct{}, 1)
+
+	var restarting atomic.Bool
+
+	mux.HandleFunc(
+		"POST /admin/restart",
+		func(w http.ResponseWriter, r *http.Request) {
+			if !restarting.CompareAndSwap(false, true) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusConflict)
+
+				_, _ = w.Write([]byte(`{"error":"worker already restarting"}`))
+
+				return
+			}
+
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(
+				`{"restarting":true,"component":"worker"}`))
+
+			restartCh <- struct{}{}
+		},
+	)
+
 	httpServer := &http.Server{
 		Addr:    cfg.WorkerHTTPAddr,
 		Handler: mux,
@@ -144,8 +175,10 @@ func main() {
 
 	// AUD-34: экспортер consumer lag (KAFKA_LAG_INTERVAL=0
 	// выключает).
+	var lagExp *kafka.LagExporter
+
 	if cfg.KafkaLagInterval > 0 {
-		lagExp, lerr := kafka.NewLagExporter(
+		le, lerr := kafka.NewLagExporter(
 			cfg.KafkaBrokers,
 			cfg.KafkaAddressRewrite,
 			kafkaTLS(cfg),
@@ -154,12 +187,11 @@ func main() {
 			metrics.ConsumerLag,
 			log,
 		)
-
 		if lerr != nil {
 			log.Warn("lag exporter init failed", "err", lerr)
 		} else {
+			lagExp = le
 			go lagExp.Run(ctx, cfg.KafkaLagInterval)
-			defer lagExp.Close()
 		}
 	}
 
@@ -171,7 +203,6 @@ func main() {
 
 		if err := httpServer.ListenAndServe(); err != nil &&
 			!errors.Is(err, http.ErrServerClosed) {
-
 			log.Error(
 				"worker HTTP server stopped",
 				"err", err,
@@ -189,31 +220,83 @@ func main() {
 	)
 
 	// Run блокирует до shutdown или фатальной ошибки consumer.
-	runErr := w.Run(
-		ctx,
-		consumer,
-	)
+	runErrCh := make(chan error, 1)
+	go func() { runErrCh <- w.Run(ctx, consumer) }()
 
+	if awaitWorkerStop(
+		ctx, restartCh, runErrCh, stop, httpServer, lagExp,
+		producer, log,
+	) {
+		restart.Exec(log, "worker")
+	}
+}
+
+// awaitWorkerStop ждёт завершения consumer'а или сигнала
+// перезапуска и выполняет graceful-остановку (AUD-41).
+// Возвращает true при запрошенном перезапуске; фатальная
+// ошибка consumer'а завершает процесс с кодом 1.
+func awaitWorkerStop(
+	ctx context.Context,
+	restartCh <-chan struct{},
+	runErrCh <-chan error,
+	stop func(),
+	httpServer *http.Server,
+	lagExp *kafka.LagExporter,
+	producer *kafka.Producer,
+	log *slog.Logger,
+) bool {
+	restartRequested := false
+
+	select {
+	case runErr := <-runErrCh:
+		if runErr != nil && ctx.Err() == nil {
+			log.Error(
+				"worker stopped with error",
+				"err", runErr,
+			)
+
+			workerShutdown(httpServer, lagExp, producer, log)
+			os.Exit(1)
+		}
+	case <-restartCh:
+		// AUD-41: перезапуск из UI.
+		restartRequested = true
+
+		log.Info("worker restart requested")
+
+		stop()
+		<-runErrCh
+	}
+
+	workerShutdown(httpServer, lagExp, producer, log)
+
+	return restartRequested
+}
+
+// workerShutdown — единая последовательность остановки
+// (AUD-41): listener закрыт, активные запросы дорабатываются
+// (drain), consumer докоммитил offsets внутри Run, lagExp и
+// producer (flush+close) закрываются здесь — пулы соединений
+// не утекают при перезапуске.
+func workerShutdown(
+	httpServer *http.Server,
+	lagExp *kafka.LagExporter,
+	producer *kafka.Producer,
+	log *slog.Logger,
+) {
 	shutdownCtx, cancel := context.WithTimeout(
 		context.Background(),
 		30*time.Second,
 	)
 	defer cancel()
 
-	_ = httpServer.Shutdown(
-		shutdownCtx,
-	)
+	_ = httpServer.Shutdown(shutdownCtx)
 
-	if runErr != nil &&
-		ctx.Err() == nil {
-
-		log.Error(
-			"worker stopped with error",
-			"err", runErr,
-		)
-
-		os.Exit(1)
+	if lagExp != nil {
+		_ = lagExp.Close()
 	}
+
+	_ = producer.Close()
 
 	log.Info("worker stopped")
 }

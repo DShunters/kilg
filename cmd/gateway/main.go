@@ -45,6 +45,7 @@ import (
 	"github.com/kafka-llm-gateway/gateway/internal/providers/heavy"
 	"github.com/kafka-llm-gateway/gateway/internal/providers/litellm"
 	"github.com/kafka-llm-gateway/gateway/internal/providers/ollama"
+	"github.com/kafka-llm-gateway/gateway/internal/restart"
 	"github.com/kafka-llm-gateway/gateway/internal/router"
 	"github.com/kafka-llm-gateway/gateway/internal/streaming"
 	"github.com/kafka-llm-gateway/gateway/internal/ui"
@@ -70,10 +71,22 @@ func main() {
 	// авторизация). Инициализация до defer'ов — паттерн os.Exit
 	// как у producer.
 	var srvHolder *api.Server
+
 	var scraper *providermetrics.Scraper
+
+	// AUD-41: канал перезапуска — UI будит main, который
+	// drain'ит запросы и делает syscall.Exec себя же.
+	restartCh := make(chan struct{}, 1)
 
 	uiSrv := initUIServer(
 		cfg, log, logLevelVar, embedState, &srvHolder, &scraper,
+		func() {
+			if srvHolder != nil {
+				srvHolder.SetDraining(true)
+			}
+
+			restartCh <- struct{}{}
+		},
 	)
 
 	producer, err := kafka.NewProducerWithOptions(
@@ -89,7 +102,6 @@ func main() {
 		log.Error("kafka producer init failed", "err", err)
 		os.Exit(1)
 	}
-	defer producer.Close()
 
 	topics := kafka.Topics{
 		Requests:  cfg.KafkaRequestTopic,
@@ -151,6 +163,7 @@ func main() {
 	eventConsumer.SetTLS(kafkaTLS(cfg))
 	eventConsumer.SetMaxMessageBytes(cfg.KafkaMaxMessageBytes)
 	eventConsumer.SetRequestTimeout(cfg.KafkaRequestTimeout)
+
 	consumerDone := make(chan error, 1)
 	go func() { consumerDone <- srv.RunEventConsumer(ctx, eventConsumer) }()
 
@@ -179,25 +192,81 @@ func main() {
 	}
 
 	errCh := make(chan error, 1)
+
 	go func() {
 		log.Info("gateway listening", "addr", cfg.HTTPAddr)
+
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 	}()
 
+	if awaitShutdown(
+		ctx, restartCh, errCh, stop, httpServer, consumerDone,
+		producer, log,
+	) {
+		restart.Exec(log, "gateway")
+	}
+}
+
+// awaitShutdown ждёт сигнал остановки/перезапуска и выполняет
+// graceful-остановку (AUD-41). Возвращает true, если запрошен
+// перезапуск (после вызова можно делать re-exec).
+func awaitShutdown(
+	ctx context.Context,
+	restartCh <-chan struct{},
+	errCh <-chan error,
+	stop func(),
+	httpServer *http.Server,
+	consumerDone <-chan error,
+	producer *kafka.Producer,
+	log *slog.Logger,
+) bool {
+	restartRequested := false
+
 	select {
 	case <-ctx.Done():
-		log.Info("shutdown signal received")
+	case <-restartCh:
+		// AUD-41: перезапуск из UI — draining уже включён.
+		restartRequested = true
+
+		log.Info("gateway restart requested")
+		stop()
 	case err := <-errCh:
 		log.Error("server error", "err", err)
 	}
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	_ = httpServer.Shutdown(shutdownCtx)
-	<-consumerDone
-	log.Info("gateway stopped")
+	gracefulStop(httpServer, consumerDone, producer, log)
+
+	return restartRequested
+}
+
+// gracefulStop — единая последовательность остановки
+// (AUD-41): listener закрыт, активные запросы дорабатываются
+// (drain), consumer consumerDone, producer flush+close.
+// sync.Once — перезапуск и SIGTERM не закрывают дважды.
+func gracefulStop(
+	httpServer *http.Server,
+	consumerDone <-chan error,
+	producer *kafka.Producer,
+	log *slog.Logger,
+) {
+	var stopOnce sync.Once
+
+	stopOnce.Do(func() {
+		shutdownCtx, cancel := context.WithTimeout(
+			context.Background(), 30*time.Second,
+		)
+		defer cancel()
+
+		_ = httpServer.Shutdown(shutdownCtx)
+
+		<-consumerDone
+
+		_ = producer.Close()
+
+		log.Info("gateway stopped")
+	})
 }
 
 func ensureTopics(cfg config.Config, topics kafka.Topics) error {
@@ -305,7 +374,6 @@ func setupEmbedCluster(
 	cluster, cerr := embed.apply(
 		"EMBEDDING_PROVIDERS", cfg.EmbeddingProviders,
 	)
-
 	if cerr != nil {
 		log.Warn("embedding cluster disabled", "err", cerr)
 		return
@@ -380,6 +448,7 @@ func initUIServer(
 	embed *embedHotState,
 	srvHolder **api.Server,
 	scraperHolder **providermetrics.Scraper,
+	restartHook func(),
 ) *ui.Server {
 	if !cfg.UIEnabled {
 		return nil
@@ -393,6 +462,7 @@ func initUIServer(
 		// ApplyHot — hot-применение настроек к процессу
 		// (AUD-37 Settings): LOG_LEVEL, HA-кластер embeddings
 		// (AUD-39) и цели скрапа (AUD-40).
+		Restart: restartHook,
 		ApplyHot: makeApplyHot(
 			logLevelVar, embed, srvHolder, scraperHolder,
 		),
@@ -485,7 +555,7 @@ func selectHandler(
 // @Produce plain
 // @Success 200 {string} string "Prometheus exposition format"
 // @Security BearerAuth
-// @Router /metrics [get]
+// @Router /metrics [get].
 func newMetricsHandler(reg *prometheus.Registry) http.Handler {
 	return promhttp.HandlerFor(reg, promhttp.HandlerOpts{})
 }
