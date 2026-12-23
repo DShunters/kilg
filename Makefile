@@ -10,6 +10,7 @@ BINARY_PATH_GATEWAY := $(PROJECT_BIN)/$(BINARY_NAME_GATEWAY)
 BINARY_PATH_WORKER := $(PROJECT_BIN)/$(BINARY_NAME_WORKER)
 BINARY_PATH_VIDEOASK := $(PROJECT_BIN)/$(BINARY_NAME_VIDEOASK)
 
+
 MOQ := $(PROJECT_BIN)/moq
 MOQ_VERSION := v0.3.1
 
@@ -23,6 +24,16 @@ GOBIN := $(shell $(GO) env GOPATH)/bin
 endif
 
 SWAG_BIN := $(GOBIN)/swag
+
+# Хост-платформа (Linux/macOS, amd64/arm64): universal'ные цели
+# start/stop/run/build-host собирают и запускают бинарники под
+# ОС, на которой стоит make, без жёсткого darwin/linux.
+GOOS_HOST := $(shell $(GO) env GOOS)
+GOARCH_HOST := $(shell $(GO) env GOARCH)
+BIN_SUFFIX := -kilg-$(GOOS_HOST)-$(GOARCH_HOST)
+BIN_PATH_GATEWAY_HOST := $(PROJECT_BIN)/$(BINARY_NAME_GATEWAY)$(BIN_SUFFIX)
+BIN_PATH_WORKER_HOST := $(PROJECT_BIN)/$(BINARY_NAME_WORKER)$(BIN_SUFFIX)
+BIN_PATH_VIDEOASK_HOST := $(PROJECT_BIN)/$(BINARY_NAME_VIDEOASK)$(BIN_SUFFIX)
 
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "1.0.0")
 BUILD_TIME := $(shell date -u '+%Y-%m-%d_%H:%M:%S')
@@ -173,6 +184,26 @@ build:  ## Builds for Linux (amd64) file name bin/gateway and bin/worker
 		-o $(BINARY_PATH_VIDEOASK) \
 		./cmd/videoask
 
+# Сборка под хост-платформу (Linux или macOS, amd64/arm64)
+.PHONY: build-host
+build-host: ## Builds for the host OS/arch (bin/*-kilg-<os>-<arch>)
+	@mkdir -p $(PROJECT_BIN)
+	CGO_ENABLED=0 \
+		go build \
+		-buildvcs=false \
+		-o $(BIN_PATH_GATEWAY_HOST) \
+		./cmd/gateway \
+		&& \
+		go build \
+		-buildvcs=false \
+		-o $(BIN_PATH_WORKER_HOST) \
+		./cmd/worker \
+		&& \
+		go build \
+		-buildvcs=false \
+		-o $(BIN_PATH_VIDEOASK_HOST) \
+		./cmd/videoask
+
 # Сборка для Linux (amd64)
 .PHONY: build-linux
 build-linux: ## Builds for Linux (amd64) file name bin/gateway-kilg-linux-amd64 and bin/worker-kilg-linux-amd64
@@ -236,7 +267,7 @@ build-ci: ## Builds for CI Linux (amd64) file name bin/gateway and bin/worker
 		./cmd/videoask
 
 .PHONY: run
-run: build
+run: build-host
 	@mkdir -p /tmp/llmtest
 
 	@KAFKA_BROKERS=kafka.llm.net:9092 \
@@ -246,7 +277,7 @@ run: build
 	LOG_LEVEL=info \
 	OPENAI_BASE_URL=http://REDACTED:19090/v1 \
 	OPENAI_MODEL=mock-model \
-	nohup $(BINARY_PATH_GATEWAY) \
+	nohup $(BIN_PATH_GATEWAY_HOST) \
 		> /tmp/llmtest/gateway.log 2>&1 &
 
 	@KAFKA_BROKERS=kafka.llm.net:9092 \
@@ -254,31 +285,31 @@ run: build
 	KAFKA_CONSUMER_START=earliest \
 	WORKER_HTTP_ADDR=:18081 \
 	LOG_LEVEL=debug \
-	nohup $(BINARY_PATH_WORKER) \
+	nohup $(BIN_PATH_WORKER_HOST) \
 		> /tmp/llmtest/worker.log 2>&1 &
 
 	@echo "LLM gateway and worker started - See /tmp/llmtest/gateway.log and /tmp/llmtest/worker.log"
 
 .PHONY: start
-start: build-mac ## Start LLM gateway and worker process (rebuild, restart, health-check)
+start: build-host ## Start LLM gateway and worker process (rebuild, restart, health-check)
 	@mkdir -p /tmp/llmtest
 	@# Остановить прежние процессы (в т.ч. запущенные из других
 	@# clone'ов репозитория): иначе новый gateway не сможет
 	@# забиндиться и запросы продолжит обслуживать устаревший
 	@# бинарник (инцидент 2026-12-20: "stream": false игнорировался).
-	@pgrep -f '[/](gateway|worker)-kilg-(darwin|linux)-amd64$$' | xargs -r kill 2>/dev/null || true
+	@pgrep -f '[/](gateway|worker)-kilg-[a-z0-9-]+$$' | xargs -r kill 2>/dev/null || true
 	@for i in $$(seq 1 20); do \
-		pgrep -f '[/](gateway|worker)-kilg-(darwin|linux)-amd64$$' >/dev/null 2>&1 || break; \
+		pgrep -f '[/](gateway|worker)-kilg-[a-z0-9-]+$$' >/dev/null 2>&1 || break; \
 		sleep 0.5; \
 	done
 	@test -f "$(ENV_FILE)" || { echo "Missing $(ENV_FILE)"; exit 1; }
 	@# Окружение берётся только из $(ENV_FILE): source в той же
 	@# оболочке, где запускается бинарник.
 	@set -a; . "$(ENV_FILE)"; set +a; \
-		nohup $(BINARY_PATH_GATEWAY)-kilg-darwin-amd64 \
+		nohup $(BIN_PATH_GATEWAY_HOST) \
 			> /tmp/llmtest/gateway.log 2>&1 &
 	@set -a; . "$(ENV_FILE)"; set +a; \
-		nohup $(BINARY_PATH_WORKER)-kilg-darwin-amd64 \
+		nohup $(BIN_PATH_WORKER_HOST) \
 			> /tmp/llmtest/worker.log 2>&1 &
 	@# Health-check: адрес портов — из того же $(ENV_FILE).
 	@set -a; . "$(ENV_FILE)"; set +a; \
@@ -306,8 +337,7 @@ start: build-mac ## Start LLM gateway and worker process (rebuild, restart, heal
 
 .PHONY: stop
 stop:   ## Stop LLM gateway and worker process
-	@pgrep -f '[/](gateway-kilg-darwin-amd64|gateway-kilg-linux-amd64)$$' | xargs -r kill 2>/dev/null || true
-	@pgrep -f '[/](worker-kilg-darwin-amd64|worker-kilg-linux-amd64)$$' | xargs -r kill 2>/dev/null || true
+	@pgrep -f '[/](gateway|worker)-kilg-[a-z0-9-]+$$' | xargs -r kill 2>/dev/null || true
 	@echo "LOG: LLM gateway and worker stopped"
 	
 .PHONY: kill
@@ -318,7 +348,9 @@ kill:   ## Kill LLM gateway and worker process
 
 .PHONY: clean
 clean:
-	rm -rf $(BINARY_PATH_GATEWAY) && rm -rf $(BINARY_PATH_WORKER)
+	rm -rf $(BINARY_PATH_GATEWAY) $(BINARY_PATH_WORKER)
+	rm -f $(BIN_PATH_GATEWAY_HOST) $(BIN_PATH_WORKER_HOST)
+	rm -f $(BIN_PATH_VIDEOASK_HOST)
 	rm -f coverage.out coverage.html
 	rm -f docs/swagger.json docs/swagger.yaml
 

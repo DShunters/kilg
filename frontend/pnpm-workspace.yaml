@@ -1,2 +1,4 @@
-allowBuilds:
-  esbuild: true
+# pnpm 10+ читает настройки только отсюда: поле "pnpm" в
+# package.json игнорируется (pnpm 12 печатает WARN).
+onlyBuiltDependencies:
+  - esbuild
