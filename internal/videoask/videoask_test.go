@@ -320,3 +320,49 @@ func TestRunMissingVideoPath(t *testing.T) {
 		t.Fatal("expected error for empty video path")
 	}
 }
+
+// TestPlainResponseReasonFallback — AUD-42: content=null +
+// reasoning_content — CLI печатает reasoning и предупреждение.
+func TestPlainResponseReasonFallback(t *testing.T) {
+	body := strings.NewReader(`{"choices":[{"message":{"content":null,` +
+		`"reasoning_content":"ответ в reasoning"}}]}`)
+
+	var out, errOut strings.Builder
+
+	err := plainResponse(
+		body, Options{}, &out, &errOut,
+	)
+	if err != nil {
+		t.Fatalf("plainResponse: %v", err)
+	}
+
+	if !strings.Contains(out.String(), "ответ в reasoning") {
+		t.Errorf("stdout = %q", out.String())
+	}
+
+	if !strings.Contains(errOut.String(), "reasoning_content") {
+		t.Errorf("stderr = %q", errOut.String())
+	}
+}
+
+// TestStreamResponseReasonFallback — стрим без content-дельт:
+// в конце печатается накопленный reasoning.
+func TestStreamResponseReasonFallback(t *testing.T) {
+	body := strings.NewReader(
+		"data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"думал\"}}]}\n" +
+			"data: [DONE]\n",
+	)
+
+	var out, errOut strings.Builder
+
+	err := streamResponse(
+		context.Background(), body, Options{}, &out, &errOut,
+	)
+	if err != nil {
+		t.Fatalf("streamResponse: %v", err)
+	}
+
+	if !strings.Contains(out.String(), "думал") {
+		t.Errorf("stdout = %q", out.String())
+	}
+}

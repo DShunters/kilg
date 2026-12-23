@@ -180,6 +180,8 @@ func streamResponse(
 	// быть крупнее дефолтных 64 KiB.
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 
+	var contentBuf, reasonBuf strings.Builder
+
 	for scanner.Scan() {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -187,12 +189,18 @@ func streamResponse(
 
 		done, err := handleStreamLine(
 			scanner.Bytes(), opts, stdout, stderr,
+			&contentBuf, &reasonBuf,
 		)
 		if err != nil {
 			return err
 		}
 
 		if done {
+			emitReasonFallback(
+				contentBuf.String(), reasonBuf.String(),
+				stdout, stderr,
+			)
+
 			return nil
 		}
 	}
@@ -210,6 +218,7 @@ func handleStreamLine(
 	line []byte,
 	opts Options,
 	stdout, stderr io.Writer,
+	contentBuf, reasonBuf *strings.Builder,
 ) (bool, error) {
 	if !bytes.HasPrefix(line, []byte("data:")) {
 		return false, nil
@@ -233,10 +242,20 @@ func handleStreamLine(
 
 	if delta != "" {
 		fmt.Fprint(stdout, delta)
+
+		if contentBuf != nil {
+			contentBuf.WriteString(delta)
+		}
 	}
 
-	if reasoning != "" && opts.ShowReasoning {
-		fmt.Fprint(stderr, reasoning)
+	if reasoning != "" {
+		if opts.ShowReasoning {
+			fmt.Fprint(stderr, reasoning)
+		}
+
+		if reasonBuf != nil {
+			reasonBuf.WriteString(reasoning)
+		}
 	}
 
 	return false, nil
@@ -313,7 +332,39 @@ func plainResponse(
 
 	if c := resp.Choices[0].Message.Content; c != nil {
 		fmt.Fprintln(stdout, *c)
+
+		return nil
 	}
 
+	// AUD-42: provider'ы могут вернуть ответ только в
+	// reasoning_content (content=null) — CLI не должен молчать.
+	reason := ""
+
+	if len(resp.Choices) > 0 {
+		if rc := resp.Choices[0].Message.ReasoningContent; rc != nil {
+			reason = *rc
+		}
+	}
+
+	emitReasonFallback("", reason, stdout, stderr)
+
 	return nil
+}
+
+// emitReasonFallback печатает reasoning в stdout, если content
+// пуст (AUD-42): иначе CLI завершается молча и пользователь
+// считает, что запрос «не сработал».
+func emitReasonFallback(
+	content, reason string,
+	stdout, stderr io.Writer,
+) {
+	if content != "" || reason == "" {
+		return
+	}
+
+	fmt.Fprintln(
+		stderr,
+		"videoask: пустой content; печатаю reasoning_content",
+	)
+	fmt.Fprintln(stdout, reason)
 }
