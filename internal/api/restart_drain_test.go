@@ -52,3 +52,39 @@ func TestWithDrainingRejects(t *testing.T) {
 		t.Errorf("status = %d, next = %v", rec.Code, nextCalled)
 	}
 }
+
+// TestSetMaxRequestBytesHot — AUD-42: лимит тела меняется
+// горячо; 413-сообщение отражает актуальный лимит.
+func TestSetMaxRequestBytesHot(t *testing.T) {
+	srv := &Server{}
+
+	srv.SetMaxRequestBytes(8)
+
+	body := `{"a":"` + strings.Repeat("x", 64) + `"}`
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(
+		http.MethodPost, "/x", strings.NewReader(body),
+	)
+
+	if srv.decodeRequestBody(rec, req, &map[string]string{}) {
+		t.Fatal("decode should fail on oversized body")
+	}
+
+	if !strings.Contains(rec.Body.String(), "(max 8 bytes)") {
+		t.Errorf("body = %s", rec.Body.String())
+	}
+
+	// Горячее поднятие лимита: то же тело проходит.
+	srv.SetMaxRequestBytes(4096)
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(
+		http.MethodPost, "/x", strings.NewReader(body),
+	)
+
+	if !srv.decodeRequestBody(rec, req, &map[string]string{}) {
+		t.Errorf("decode failed after raising limit: %s",
+			rec.Body.String())
+	}
+}

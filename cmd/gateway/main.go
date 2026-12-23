@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -308,6 +309,24 @@ func kafkaTLS(cfg config.Config) kafka.TLSConfig {
 	}
 }
 
+// applyMaxRequestBytes горячо обновляет лимит тела запроса
+// (AUD-42).
+func applyMaxRequestBytes(
+	value string,
+	srvHolder **api.Server,
+) error {
+	v, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		return fmt.Errorf("MAX_REQUEST_BYTES: %w", err)
+	}
+
+	if *srvHolder != nil {
+		(*srvHolder).SetMaxRequestBytes(v)
+	}
+
+	return nil
+}
+
 // makeApplyHot строит ApplyHot-колбэк для UI-настроек
 // (AUD-37/AUD-39/AUD-40): cyclomatic-разгрузка initUIServer.
 func makeApplyHot(
@@ -321,6 +340,9 @@ func makeApplyHot(
 		case "LOG_LEVEL":
 			logLevelVar.Set(observability.ParseLevel(value))
 			return nil
+		case "MAX_REQUEST_BYTES":
+			// AUD-42: лимит тела — горячо.
+			return applyMaxRequestBytes(value, srvHolder)
 		case "PROVIDER_METRICS_TARGETS":
 			// AUD-40: цели скрапа меняются горячо.
 			targets, _ := providermetrics.ParseTargets(value)

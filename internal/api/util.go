@@ -20,12 +20,10 @@ func (s *Server) decodeRequestBody(
 	r *http.Request,
 	dst any,
 ) bool {
-	if s.cfg.MaxRequestBytes > 0 {
-		r.Body = http.MaxBytesReader(
-			w,
-			r.Body,
-			s.cfg.MaxRequestBytes,
-		)
+	maxBytes := s.maxBytes.Load()
+
+	if maxBytes > 0 {
+		r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
@@ -36,8 +34,7 @@ func (s *Server) decodeRequestBody(
 				w,
 				http.StatusRequestEntityTooLarge,
 				"request body too large (max "+
-					strconv.FormatInt(s.cfg.MaxRequestBytes, 10)+
-					" bytes)",
+					strconv.FormatInt(maxBytes, 10)+" bytes)",
 			)
 
 			return false

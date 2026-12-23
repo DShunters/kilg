@@ -57,6 +57,7 @@ type Server struct {
 	// draining — режим перезапуска (AUD-41): новые запросы
 	// получают 503 restarting, активные дорабатываются.
 	draining atomic.Bool
+	maxBytes atomic.Int64
 }
 
 // idemEntry — запись идемпотентности с временем истечения (AUD-09).
@@ -85,7 +86,7 @@ func NewServer(
 	log *slog.Logger,
 	provs map[string]providers.Provider,
 ) *Server {
-	return &Server{
+	s := &Server{
 		cfg:       cfg,
 		producer:  producer,
 		topics:    topics,
@@ -98,6 +99,17 @@ func NewServer(
 		providers: provs,
 		idem:      map[string]idemEntry{},
 	}
+
+	// AUD-42: лимит тела — горячо меняемый (atomic).
+	s.maxBytes.Store(cfg.MaxRequestBytes)
+
+	return s
+}
+
+// SetMaxRequestBytes горячо обновляет лимит тела HTTP-запроса
+// (AUD-42): применяется к следующим запросам без рестарта.
+func (s *Server) SetMaxRequestBytes(v int64) {
+	s.maxBytes.Store(v)
 }
 
 // SetDraining включает режим перезапуска (AUD-41): новые

@@ -988,7 +988,7 @@ func TestRequestBodyLimit(t *testing.T) {
 			},
 		},
 	})
-	srv.cfg.MaxRequestBytes = 32
+	srv.SetMaxRequestBytes(32)
 
 	big := strings.Repeat("x", 64)
 	body := `{"model":"litellm","stream":true,` +
@@ -1008,7 +1008,8 @@ func TestRequestBodyLimit(t *testing.T) {
 	}
 
 	// Маленькое тело по-прежнему проходит (валидация до provider'а).
-	srv.cfg.MaxRequestBytes = 4096
+	// AUD-42: лимит меняется горячо, без рестарта.
+	srv.SetMaxRequestBytes(4096)
 
 	small := `{"model":"litellm","stream":false,` +
 		`"messages":[{"role":"user","content":"hi"}]}`
