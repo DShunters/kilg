@@ -120,9 +120,44 @@ middleware API_KEYS; при рефакторинге middleware не терят�
 * videoask фетчит `BaseURL` из конфига (не user-ввод).
 * Прямых user-controlled HTTP-исходящих запросов нет.
 
+## A11. Статический роутинг (design pass AUD-38, 2026-12-23)
+
+Отдельное ревью после выноса ассетов под `/static/`
+(подробности — docs/UI_STATIC.md):
+
+* **Path traversal** — двухслойная защита: `isAssetPath`
+  требует префикс `/static/`, белый список расширений, имя
+  обязано совпадать с `path.Clean(name)` и не содержать
+  `..`-элементов; `serveStatic` дополнительно проверяет
+  `fs.ValidPath`. Encoded-варианты (`%2e%2e%2f`) покрываются,
+  т.к. `r.URL.Path` уже декодирован. Регрессии —
+  `TestStaticHardening` (traversal, encoded, `.html` под
+  `/static/`, HEAD, кэш-заголовки).
+* **Расширения** — `.html` под `/static/` не раздаётся
+  (index только через `/`): произвольный HTML из embedded FS
+  не подставляется по URL.
+* **MIME** — `Content-Type` из расширения + глобальный
+  `X-Content-Type-Options: nosniff`; `.svg` раздаётся как
+  image/svg+xml (inline-скрипты внутри SVG выполняются только
+  при прямой навигации на .svg; наши SVG — статичные эмбеды).
+* **Хранилище** — embedded FS read-only: user-загрузка ассетов
+  отсутствует, stored-XSS через ассеты невозможна.
+* **Кэш-заголовки (hardening)** — `index.html`: `no-cache`
+  (оболочка свежая); ассеты: `public, max-age=300`. Раньше
+  `no-cache` стоял на всём, включая 2.5 MB KiLG.png: браузер
+  ревалидировал каждый раз, а без ETag/Last-Modified сервер
+  отдавал полное тело заново. Внешний веб-сервер может
+  переопределить политику `/static/*`.
+* **HEAD** — заголовки без тела (раньше тело писалось).
+* **Аутентификация** — ассеты публичны намеренно (страница
+  логина грузит css/js до авторизации); rate-limit не применяют.
+* **CSP** — `img-src 'self' data:` покрывает `/static/KiLG.png`;
+  `style-src 'self' 'unsafe-inline'` покрывает инлайны UI.
+
 ## Итог
 
 Критических находок нет. Открытые пункты (не блокеры):
 UI_SESSION_SECRET (AUD-37), secrets.env (AUD-36), чистка
 дублей API_KEYS/CONTEXT_WINDOW в .env, rate-limit UI-логина
-и CVE-мониторинг — предложить в BACKLOG.
+и CVE-мониторинг — предложить в BACKLOG. Статический роутинг
+(A11) — без находок после hardening-правок 2026-12-23.

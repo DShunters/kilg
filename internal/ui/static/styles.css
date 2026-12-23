@@ -168,13 +168,50 @@ a { color: var(--primary); text-decoration: none; }
 .hero {
   position: relative; border-radius: 16px; overflow: hidden;
   border: 1px solid var(--border);
-  background: var(--hero-grad);
+  /* Фон: KiLG.png (долина с руслами) + scrim для читаемости
+     текста + градиент темы как fallback без картинки. */
+  background:
+    linear-gradient(180deg, rgba(5, 18, 32, 0.18), rgba(5, 18, 32, 0.52)),
+    url("/static/KiLG.png") center / cover no-repeat,
+    var(--hero-grad);
   padding: 26px 30px; margin-bottom: 18px;
 }
 
-.hero h2 { font-size: 30px; font-weight: 800; letter-spacing: 0.5px; }
-.hero .sub { font-size: 14px; font-weight: 600; margin-top: 4px; color: var(--text-2); }
-.hero .tag { font-size: 13px; color: var(--text-2); margin-top: 6px; font-style: italic; }
+/* Контент hero поверх анимации русла. */
+.hero h2, .hero .sub, .hero .tag { position: relative; z-index: 1; }
+
+.hero h2 {
+  font-size: 30px; font-weight: 800; letter-spacing: 0.5px;
+  color: #f2f9ff; text-shadow: 0 1px 10px rgba(2, 12, 24, 0.55);
+}
+.hero .sub {
+  font-size: 14px; font-weight: 600; margin-top: 4px;
+  color: rgba(228, 242, 252, 0.92);
+  text-shadow: 0 1px 8px rgba(2, 12, 24, 0.5);
+}
+.hero .tag {
+  font-size: 13px; color: rgba(210, 230, 246, 0.85);
+  margin-top: 6px; font-style: italic;
+  text-shadow: 0 1px 8px rgba(2, 12, 24, 0.5);
+}
+
+/* Анимация «интерференции русла»: два сдвигающихся слоя
+   волн поверх картинки (design pass AUD-38). */
+.hero::after {
+  content: ""; position: absolute; inset: -60%;
+  z-index: 0; pointer-events: none;
+  background:
+    repeating-linear-gradient(100deg,
+      rgba(120, 220, 255, 0.055) 0 14px, rgba(120, 220, 255, 0) 14px 44px),
+    repeating-linear-gradient(78deg,
+      rgba(64, 180, 255, 0.05) 0 18px, rgba(64, 180, 255, 0) 18px 48px);
+  animation: riverInterference 28s linear infinite;
+}
+
+@keyframes riverInterference {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-14%, -7%, 0); }
+}
 
 /* ---------- Карточки ---------- */
 
@@ -239,6 +276,37 @@ a { color: var(--primary); text-decoration: none; }
 }
 
 :root[data-reduced-motion="true"] .spinner { animation-duration: 0.01ms; }
+
+/* Reduced motion (галочка в настройках): анимация течения
+   реки-интерференции убрана полностью — остаётся статичный
+   фон KiLG.png. */
+:root[data-reduced-motion="true"] .hero::after { display: none; }
+
+/* Светлая тема: KiLG.png тёмный (ночная долина) — контрастирует
+   со светлым UI. Сглаживаем контраст светлой «дымкой» (scrim)
+   поверх картинки: само изображение не изменяется, меняются
+   только оверлей-слои и цвет текста hero. */
+:root[data-theme="light"] .hero {
+  background:
+    linear-gradient(180deg,
+      rgba(244, 249, 254, 0.50), rgba(226, 239, 250, 0.68)),
+    url("/static/KiLG.png") center / cover no-repeat,
+    var(--hero-grad);
+}
+:root[data-theme="light"] .hero h2 {
+  color: #123a5c;
+  text-shadow: 0 1px 6px rgba(255, 255, 255, 0.65);
+}
+:root[data-theme="light"] .hero .sub {
+  color: rgba(23, 58, 88, 0.92);
+  text-shadow: 0 1px 5px rgba(255, 255, 255, 0.55);
+}
+:root[data-theme="light"] .hero .tag {
+  color: rgba(34, 68, 98, 0.82);
+  text-shadow: 0 1px 5px rgba(255, 255, 255, 0.5);
+}
+/* Волны интерференции над светлой дымкой — еле заметный блик. */
+:root[data-theme="light"] .hero::after { opacity: 0.45; }
 
 /* ---------- Таблицы ---------- */
 

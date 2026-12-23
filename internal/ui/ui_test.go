@@ -601,3 +601,110 @@ func TestBuildClusterInfoHA(t *testing.T) {
 		t.Errorf("probe error: status=%q, want unavailable", info.HAStatus)
 	}
 }
+
+// TestStaticPrefixContract — ассеты SPA отдаются только под
+// /static/; корневые пути ассетов делегируются API gateway.
+func TestStaticPrefixContract(t *testing.T) {
+	s := newTestServer(t, time.Hour)
+	h := s.Mount(nextHandler())
+
+	for _, asset := range []string{
+		"/static/styles.css",
+		"/static/KiLG.png",
+		"/static/main.js",
+	} {
+		req := httptest.NewRequest(http.MethodGet, asset, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: status = %d", asset, rec.Code)
+		}
+	}
+
+	for _, root := range []string{"/styles.css", "/KiLG.png"} {
+		req := httptest.NewRequest(http.MethodGet, root, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusTeapot {
+			t.Errorf("%s: status = %d, want 418 (delegate to API)",
+				root, rec.Code)
+		}
+	}
+
+	req := httptest.NewRequest(
+		http.MethodGet, "/static/styles.css", nil,
+	)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if !strings.Contains(rec.Body.String(), `url("/static/KiLG.png")`) {
+		t.Error("css must reference /static/KiLG.png")
+	}
+}
+
+// TestStaticHardening — регрессии security-ревью статического
+// роутинга: traversal (включая encoded), whitelist расширений,
+// HEAD и кэш-заголовки.
+func TestStaticHardening(t *testing.T) {
+	s := newTestServer(t, time.Hour)
+	h := s.Mount(nextHandler())
+
+	// Traversal и encoded-варианты не должны пробивать корень FS.
+	for _, p := range []string{
+		"/static/../etc/passwd",
+		"/static/..%2fstyles.css",
+		"/static/%2e%2e/KiLG.png",
+		"/static/./styles.css",
+	} {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusTeapot {
+			t.Errorf("%s: status = %d, want 418 (delegate)",
+				p, rec.Code)
+		}
+	}
+
+	// .html под /static/ не раздаётся: index только через «/».
+	req := httptest.NewRequest(http.MethodGet, "/static/index.html", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusTeapot {
+		t.Errorf("/static/index.html: status = %d", rec.Code)
+	}
+
+	// Кэш-политика: оболочка no-cache, ассеты max-age=300.
+	req = httptest.NewRequest(http.MethodGet, "/", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
+		t.Errorf("index cache = %q", got)
+	}
+
+	req = httptest.NewRequest(
+		http.MethodGet, "/static/KiLG.png", nil,
+	)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if got := rec.Header().Get(
+		"Cache-Control",
+	); got != "public, max-age=300" {
+		t.Errorf("asset cache = %q", got)
+	}
+
+	// HEAD — заголовки без тела.
+	req = httptest.NewRequest(http.MethodHead, "/static/KiLG.png", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK || rec.Body.Len() != 0 {
+		t.Errorf("HEAD: code = %d, body = %d",
+			rec.Code, rec.Body.Len())
+	}
+}

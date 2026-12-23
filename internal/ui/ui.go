@@ -44,6 +44,11 @@ const (
 
 	// apiPrefix — префикс UI API.
 	apiPrefix = "/ui/api/"
+
+	// staticPrefix — префикс статических ассетов SPA
+	// (css/js/png/...); вынесен отдельно, чтобы внешний
+	// веб-сервер мог гибко кэшировать/раздавать /static/*.
+	staticPrefix = "/static/"
 )
 
 // Config — конфигурация UI.
@@ -196,8 +201,10 @@ func New(cfg Config) (*Server, error) {
 }
 
 // Mount оборачивает handler gateway: /ui/api/* обслуживает UI
-// API, статические файлы и «/» — SPA, остальные пути делегируются
-// next.
+// API, «/» — SPA-оболочку, /static/* — ассеты SPA (css/js/png),
+// остальные пути делегируются next. Вынос ассетов под отдельный
+// префикс позволяет гибко настраивать внешний веб-сервер
+// (кэш/CDN/диск для /static/*) без влияния на API и SPA-роуты.
 func (s *Server) Mount(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
@@ -211,7 +218,7 @@ func (s *Server) Mount(next http.Handler) http.Handler {
 			s.serveStatic(w, r, "index.html")
 		case isAssetPath(p):
 			s.securityHeaders(w)
-			s.serveStatic(w, r, strings.TrimPrefix(p, "/"))
+			s.serveStatic(w, r, strings.TrimPrefix(p, staticPrefix))
 		default:
 			next.ServeHTTP(w, r)
 		}
@@ -688,10 +695,26 @@ func (s *Server) serveStatic(
 
 	// charset=utf-8 для text/* добавляет net/http автоматически.
 	w.Header().Set("Content-Type", ctype)
-	// SPA без content-hash — не кэшируем строго, чтобы обновления
-	// доходили без ручного сброса кэша.
-	w.Header().Set("Cache-Control", "no-cache")
+
+	// Кэширование: SPA-оболочка (index.html) без content-hash —
+	// только revalidation (no-cache), чтобы обновления доходили
+	// сразу. Ассеты /static/* — браузерный кэш 5 минут; внешний
+	// веб-сервер (nginx/CDN) может переопределить политику своей
+	// конфигурацией.
+	if name == "index.html" {
+		w.Header().Set("Cache-Control", "no-cache")
+	} else {
+		w.Header().Set(
+			"Cache-Control", "public, max-age=300",
+		)
+	}
+
 	w.WriteHeader(http.StatusOK)
+
+	if r.Method == http.MethodHead {
+		return
+	}
+
 	_, _ = w.Write(data)
 }
 
@@ -712,11 +735,23 @@ const notBuiltHTML = `<!DOCTYPE html>
 пересоберите gateway (<code>make build-mac</code>) и перезапустите.</p>
 </body></html>`
 
-// isAssetPath разрешает только пути статических ассетов SPA
-// (белый список расширений, без path traversal).
+// isAssetPath разрешает только пути статических ассетов SPA под
+// префиксом /static/ (белый список расширений, без path
+// traversal). Корневые пути ассетов больше не обслуживаются:
+// всё под /static/ — гибкость для внешнего веб-сервера.
 func isAssetPath(p string) bool {
-	name := strings.TrimPrefix(p, "/")
-	if name == "" || strings.Contains(name, "..") {
+	if !strings.HasPrefix(p, staticPrefix) {
+		return false
+	}
+
+	name := strings.TrimPrefix(p, staticPrefix)
+
+	// Строгий контракт: имя должно быть уже очищенным
+	// (path.Clean) и без ".."-элементов; иначе путь делегируется
+	// API gateway единым образом (404 из UI-сервера не возникает).
+	if name == "" ||
+		name != path.Clean(name) ||
+		strings.Contains(name, "..") {
 		return false
 	}
 

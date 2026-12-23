@@ -9,7 +9,7 @@ const out = resolve(here, "../internal/ui/static");
 
 mkdirSync(out, { recursive: true });
 
-for (const asset of ["index.html", "styles.css"]) {
+for (const asset of ["index.html", "styles.css", "KiLG.png"]) {
   copyFileSync(resolve(here, "src", asset), resolve(out, asset));
 }
 
