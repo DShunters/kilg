@@ -2,3 +2,7 @@
 # package.json игнорируется (pnpm 12 печатает WARN).
 onlyBuiltDependencies:
   - esbuild
+
+# make/pnpm без TTY: pnpm 12 спрашивает подтверждение удаления
+# node_modules при смене настроек — в CI/make подтверждаем сразу.
+confirmModulesPurge: false
