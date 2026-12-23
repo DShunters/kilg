@@ -88,6 +88,10 @@ WebM (EBML `Info/Duration`). Формат части — канонически�
 
 ### CLI для видео-запросов: cmd/videoask
 
+Если провайдер вернул пустой `content` и заполнил только
+`reasoning_content`, videoask печатает reasoning в stdout с
+предупреждением на stderr (иначе CLI молчал бы).
+
 Основной инструмент video-запросов — Go-клиент `cmd/videoask`
 (AUD-33): тело запроса собирается в памяти и отправляется одним
 http.Request, поэтому размер видео не ограничен лимитом
@@ -268,6 +272,10 @@ curl -sS -H 'Authorization: Bearer mp123' http://127.0.0.1:18081/metrics | grep 
 
 ```bash
 # heavy (llama.cpp) — требует Bearer-ключ (OPENAI_KEY)
+> Хосты `*.llm.net` и ключи `MEGASECRET*` — плейсхолдеры схемы
+> документирования; реальные адреса и ключи лежат в `.env`
+> (см. `PROVIDER_METRICS_TARGETS`, `OPENAI_BASE_URL`).
+
 curl -sS -H 'Authorization: Bearer MEGASECRET1' https://deep.llm.net/metrics
 
 # heavy GPU-экспортер (энергия/стоимость) (без ключа 401)
@@ -546,7 +554,7 @@ export DEFAULT_MODEL=heavy
 ```
 curl -N -sS http://localhost:18080/v1/chat/completions \
   -H 'Content-Type: application/json' \
-  -H 'Authorization: Bearer mpQ123' \
+  -H 'Authorization: Bearer mp123' \
   -d '{                         
            
     "messages": [
@@ -570,7 +578,7 @@ curl -N -sS http://localhost:18080/v1/chat/completions \
 ```
 curl -N -sS http://localhost:18080/v1/chat/completions \
   -H 'Content-Type: application/json' \
-  -H 'Authorization: Bearer mpQ123' \  
+  -H 'Authorization: Bearer mp123' \
   -d '{
   
     "messages": [
@@ -594,7 +602,7 @@ curl -N -sS http://localhost:18080/v1/chat/completions \
 ```
 curl -N -sS http://localhost:18080/v1/chat/completions \
   -H 'Content-Type: application/json' \
-  -H 'Authorization: Bearer mpQ123' \
+  -H 'Authorization: Bearer mp123' \
   -d '{
 
     "messages": [
