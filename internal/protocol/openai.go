@@ -148,7 +148,8 @@ func (r *ChatRequest) UnmarshalJSON(b []byte) error {
 		case "model", "messages", "stream", "temperature", "top_p",
 			"max_tokens", "max_completion_tokens", "stop",
 			"presence_penalty", "frequency_penalty", "response_format",
-			"stream_options", "n", "logit_bias", "user", "seed",
+			"stream_options", "n", "logit_bias",
+			responsesRoleUser, "seed",
 			"tools", "tool_choice", "parallel_tool_calls",
 			"reasoning_effort", "metadata", "service_tier",
 			"modalities", "audio":
