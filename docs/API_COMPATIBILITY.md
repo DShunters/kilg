@@ -18,7 +18,7 @@ coverage total **73.6%** (цель AUD-38 — ≥90%).
 | /v1/chat/completions/{id}/messages | GET | 🔒 | KILG: сообщения job'а |
 | /v1/models | GET | ✅ | список моделей + additive capabilities (Phase 5) |
 | /v1/models/{id} | GET | ✅ | модель по id |
-| /v1/embeddings | POST | ✅ | generic-контракт через providers.Embedder (Phase 5, §10) |
+| /v1/embeddings | POST | ✅ | generic-контракт через providers.Embedder (Phase 5, §10); HA-кластер провайдеров (AUD-39, §10.1) |
 | /v1/responses | POST | ✅ | Responses API: отдельный адаптер + semantic SSE (Phase 7, §15) |
 | /v1/jobs (+/{id}, /{id}/events) | GET | 🔒 | jobs lifecycle, SSE + Last-Event-ID |
 | /v1/jobs/{id} | DELETE | 🔒 | отмена job'а |
@@ -143,6 +143,21 @@ Matryoshka-усечение (документировано: Ollama не ген�
 как игнорируемый; ✅ usage из prompt_eval_count.
 Строка ИЛИ массив input — поддерживались и раньше ✅.
 Default-модель KILG-расширение сохранено (BC).
+
+### 10.1 Embeddings HA (AUD-39)
+
+✅ HA-кластер embedding-провайдеров (`EMBEDDING_PROVIDERS`,
+`EMBEDDING_MODE`, `EMBEDDING_TIMEOUT`; см.
+docs/EMBEDDINGS_HA.md): режимы reliability (failover),
+parallel (шардинг input по совместимым провайдерам с мерджем
+по индексам и fallback шарда), quality (строгий primary);
+адаптеры ollama-native `/api/embed` и OpenAI-совместимого
+`/v1/embeddings` с нормализацией разных структур ответов
+(сортировка OpenAI `data` по `index`, usage-агрегация).
+✅ Additive-поля запроса: `truncate`, `keep_alive` (Ollama).
+✅ Модель вне кластера → 404 `model_not_found`.
+✅ Пустой `EMBEDDING_PROVIDERS` = legacy-поведение без
+изменений (BC). Hot-apply из /#/settings без рестарта.
 
 ## 11. Провайдер-адаптеры
 

@@ -24,6 +24,12 @@ type EmbeddingsRequest struct {
 	Dimensions *int `json:"dimensions,omitempty"`
 	// User — идентификатор конечного пользователя (passthrough).
 	User string `json:"user,omitempty"`
+	// Truncate — расширение Ollama: обрезать input сверх
+	// контекста модели (additive, BC).
+	Truncate *bool `json:"truncate,omitempty"`
+	// KeepAlive — расширение Ollama: время жизни модели
+	// в памяти (additive, BC).
+	KeepAlive string `json:"keep_alive,omitempty"`
 }
 
 // EmbeddingData — один вектор в ответе.
@@ -38,6 +44,39 @@ type EmbeddingData struct {
 }
 
 // FloatsToRaw кодирует вектор как JSON-массив float64.
+// TruncateVectors — Matryoshka-усечение векторов до
+// запрошенных размерностей (семантика ollama-клиента:
+// усечение только если вектор длиннее dims).
+func TruncateVectors(vectors [][]float64, dims int) [][]float64 {
+	if dims <= 0 {
+		return vectors
+	}
+
+	for i := range vectors {
+		if len(vectors[i]) > dims {
+			vectors[i] = vectors[i][:dims]
+		}
+	}
+
+	return vectors
+}
+
+// EncodeVector кодирует один вектор согласно
+// encoding_format (base64 → quoted-строка; иначе float-
+// массив). Используется HA-кластером embeddings (AUD-39).
+func EncodeVector(vec []float64, format string) (json.RawMessage, error) {
+	if format == "base64" {
+		encoded, err := EncodeEmbeddingBase64(vec)
+		if err != nil {
+			return nil, err
+		}
+
+		return json.Marshal(encoded)
+	}
+
+	return FloatsToRaw(vec)
+}
+
 func FloatsToRaw(vec []float64) (json.RawMessage, error) {
 	data, err := json.Marshal(vec)
 	if err != nil {

@@ -18,6 +18,7 @@ import (
 	"github.com/kafka-llm-gateway/gateway/internal/observability"
 	"github.com/kafka-llm-gateway/gateway/internal/protocol"
 	"github.com/kafka-llm-gateway/gateway/internal/providers"
+	"github.com/kafka-llm-gateway/gateway/internal/providers/embedding"
 	"github.com/kafka-llm-gateway/gateway/internal/router"
 	"github.com/kafka-llm-gateway/gateway/internal/streaming"
 )
@@ -36,6 +37,11 @@ type Server struct {
 
 	// Direct providers for non-async routes.
 	providers map[string]providers.Provider
+
+	// HA-кластер embeddings (AUD-39): nil — legacy-путь
+	// (ollama EmbedderOf); подменяется горячо из настроек.
+	embedMu      sync.RWMutex
+	embedCluster *embedding.Cluster
 
 	// Idempotency key -> request id (с TTL, AUD-09).
 	idemMu sync.Mutex
@@ -137,7 +143,11 @@ func withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key, Last-Event-ID, Prefer")
+		w.Header().Set(
+			"Access-Control-Allow-Headers",
+			"Content-Type, Authorization, Idempotency-Key, "+
+				"Last-Event-ID, Prefer",
+		)
 
 		if r.Method == "OPTIONS" {
 			w.WriteHeader(http.StatusNoContent)

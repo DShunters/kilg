@@ -44,6 +44,13 @@ func (s *Server) handleEmbeddings(
 		return
 	}
 
+	// AUD-39: HA-кластер embeddings (reliability/parallel/
+	// quality) при заданном EMBEDDING_PROVIDERS; иначе —
+	// legacy-путь на ollama-провайдере без изменений.
+	if s.embedClusterBranch(w, r, &req) {
+		return
+	}
+
 	prov, ok := s.providers[providerOllama]
 	if !ok {
 		writeJSONError(
