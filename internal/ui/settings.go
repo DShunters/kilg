@@ -111,7 +111,10 @@ func (s *Server) handleSettingsGet(
 			field.Masked = maskSecret(value)
 			// Value остаётся пустым — секрет не отдаём.
 		} else {
-			field.Value = value
+			// AUD-40: составные секреты (api_key внутри
+			// EMBEDDING_PROVIDERS / PROVIDER_METRICS_TARGETS)
+			// маскируются так же, как secret-поля.
+			field.Value = config.MaskCompositeSecret(meta.Key, value)
 		}
 
 		resp.Fields = append(resp.Fields, field)
@@ -144,15 +147,9 @@ func effectiveSettingValue(
 
 // maskSecret — маскировка секрета: «•••» + последние 3 символа.
 func maskSecret(v string) string {
-	if v == "" {
-		return ""
-	}
-
-	if len(v) <= 3 {
-		return strings.Repeat("•", len(v))
-	}
-
-	return "•••" + v[len(v)-3:]
+	// AUD-40: единая маска секретов в config (составные
+	// значения и secret-поля).
+	return config.MaskSecret(v)
 }
 
 // handleSettingsPut — сохранение изменений в .env + hot-apply.
@@ -190,7 +187,9 @@ func (s *Server) handleSettingsPut(
 	}
 	sort.Strings(keys)
 
-	changes, skipped, errorsMap := validateSettingsChanges(keys, req.Values)
+	changes, skipped, errorsMap := validateSettingsChanges(
+		keys, s.inheritCompositeSecrets(req.Values),
+	)
 
 	resp := SettingsSaveResponse{
 		Saved:           []string{},
@@ -220,6 +219,128 @@ func (s *Server) handleSettingsPut(
 	s.recordSavedChanges(&resp, keys, changes)
 
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// inheritCompositeSecrets — AUD-40: пустой api_key в
+// составных значениях означает «сохранить текущий» (семантика
+// secret-полей): embedding-провайдеры наследуют ключ по name,
+// цели скрапа — по provider.
+func (s *Server) inheritCompositeSecrets(
+	values map[string]string,
+) map[string]string {
+	out := make(map[string]string, len(values))
+
+	envMap, err := config.ParseEnvFile(s.cfg.EnvFile)
+	if err != nil {
+		return values
+	}
+
+	for k, v := range values {
+		switch k {
+		case "EMBEDDING_PROVIDERS":
+			out[k] = inheritEmbedKeys(
+				v, s.currentValue(k, envMap),
+			)
+		case "PROVIDER_METRICS_TARGETS":
+			out[k] = inheritTargetKeys(
+				v, s.currentValue(k, envMap),
+			)
+		default:
+			out[k] = v
+		}
+	}
+
+	return out
+}
+
+// currentValue — эффективное текущее значение ключа.
+func (s *Server) currentValue(
+	key string,
+	envMap map[string]string,
+) string {
+	meta, ok := config.FieldMetaByKey(key)
+	if !ok {
+		return ""
+	}
+
+	return effectiveSettingValue(key, envMap, meta.Default)
+}
+
+// inheritEmbedKeys подставляет текущие api_key провайдеров,
+// где в новом JSON ключ пуст.
+func inheritEmbedKeys(newRaw string, current string) string {
+	newRaw = strings.TrimSpace(newRaw)
+	if newRaw == "" {
+		return newRaw
+	}
+
+	newSpecs, err := config.ParseEmbeddingProviders(newRaw)
+	if err != nil {
+		return newRaw // валидация сообщит об ошибке
+	}
+
+	currentSpecs, err := config.ParseEmbeddingProviders(current)
+	if err != nil {
+		return newRaw
+	}
+
+	byName := make(map[string]string, len(currentSpecs))
+	for _, spec := range currentSpecs {
+		byName[spec.Name] = spec.APIKey
+	}
+
+	for i := range newSpecs {
+		if newSpecs[i].APIKey == "" {
+			newSpecs[i].APIKey = byName[newSpecs[i].Name]
+		}
+	}
+
+	data, merr := json.Marshal(newSpecs)
+	if merr != nil {
+		return newRaw
+	}
+
+	return string(data)
+}
+
+// inheritTargetKeys подставляет текущие api_key целей,
+// где ключ пуст (3-я часть или отсутствующая).
+func inheritTargetKeys(newRaw string, current string) string {
+	newRaw = strings.TrimSpace(newRaw)
+	if newRaw == "" {
+		return newRaw
+	}
+
+	currentByKey := make(map[string]string)
+	for _, seg := range strings.Split(current, ";") {
+		parts := strings.Split(strings.TrimSpace(seg), "|")
+		if len(parts) >= 3 && strings.TrimSpace(parts[2]) != "" {
+			currentByKey[strings.TrimSpace(parts[0])] =
+				strings.TrimSpace(parts[2])
+		}
+	}
+
+	segs := strings.Split(newRaw, ";")
+
+	for i, seg := range segs {
+		parts := strings.Split(strings.TrimSpace(seg), "|")
+
+		if len(parts) >= 3 && strings.TrimSpace(parts[2]) != "" {
+			continue // ключ задан явно
+		}
+
+		provider := strings.TrimSpace(parts[0])
+		if key, ok := currentByKey[provider]; ok {
+			for len(parts) < 3 {
+				parts = append(parts, "")
+			}
+
+			parts[2] = key
+			segs[i] = strings.Join(parts, "|")
+		}
+	}
+
+	return strings.Join(segs, ";")
 }
 
 // applyHot — горячее применение настройки к работающему процессу.
@@ -291,6 +412,17 @@ func validateSettingsChanges(
 			continue
 		}
 
+		// AUD-39: JSON провайдеров embeddings валидируется
+		// до записи в .env (атомарность PUT).
+		if key == "EMBEDDING_PROVIDERS" {
+			if _, perr := config.ParseEmbeddingProviders(
+				value,
+			); perr != nil {
+				errorsMap[key] = perr.Error()
+				continue
+			}
+		}
+
 		changes[key] = value
 	}
 
@@ -327,6 +459,7 @@ func (s *Server) recordSavedChanges(
 				}
 			} else {
 				hotOK = true
+
 				resp.HotApplied = append(resp.HotApplied, key)
 			}
 		}

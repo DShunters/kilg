@@ -112,6 +112,12 @@ type Config struct {
 	OllamaTimeout    time.Duration
 	OllamaMaxTokens  int // ёмкость max_tokens ollama (AUD-28)
 
+	// Embeddings HA (AUD-39): кластер провайдеров
+	// эмбеддингов поверх/вместо одиночного ollama.
+	EmbeddingMode      string // reliability|parallel|quality
+	EmbeddingProviders string // raw JSON массив провайдеров
+	EmbeddingTimeout   time.Duration
+
 	// Misc
 	ContextWindow         int
 	BufferSize            int // per-request in-memory SSE buffer
@@ -182,6 +188,9 @@ func Default() Config {
 		OllamaEmbedModel: "nomic-embed-text:latest",
 		OllamaTimeout:    5 * time.Minute,
 		OllamaMaxTokens:  2000,
+
+		EmbeddingMode:    EmbeddingModeReliability,
+		EmbeddingTimeout: time.Duration(DefaultEmbeddingTimeout) * time.Second,
 
 		ContextWindow:         8192,
 		BufferSize:            1024,
@@ -279,6 +288,14 @@ func Load() Config {
 	c.OllamaAPIKey = getEnv("OLLAMA_API_KEY", "")
 	c.OllamaTimeout = getDuration("OLLAMA_TIMEOUT", c.OllamaTimeout)
 	c.OllamaMaxTokens = getInt("OLLAMA_MAX_TOKENS", c.OllamaMaxTokens)
+
+	c.EmbeddingMode = getEnv("EMBEDDING_MODE", c.EmbeddingMode)
+	c.EmbeddingProviders = getEnv(
+		"EMBEDDING_PROVIDERS", c.EmbeddingProviders,
+	)
+	c.EmbeddingTimeout = getDuration(
+		"EMBEDDING_TIMEOUT", c.EmbeddingTimeout,
+	)
 
 	c.ContextWindow = getInt("CONTEXT_WINDOW", c.ContextWindow)
 	c.BufferSize = getInt("SSE_BUFFER_SIZE", c.BufferSize)
@@ -387,10 +404,12 @@ func getBytes(key string, def int64) int64 {
 var errNegativeValue = errors.New("negative value")
 
 func warnBadEnv(key, value string, err error) {
+	// AUD-40: составные секреты (api_key внутри JSON/строки
+	// целей) не светятся в логах ни на каком уровне.
 	slog.Warn(
 		"config: invalid environment value, using default",
 		"env", key,
-		"value", value,
+		"value", MaskCompositeSecret(key, value),
 		"error", err.Error(),
 	)
 }

@@ -54,14 +54,45 @@ const (
 // maskEntry скрывает apiKey в тексте warning'ов, чтобы
 // провайдерские токены не фигурировали в логах (AUD-35).
 func maskEntry(entry string) string {
+	return MaskTargetSeg(entry)
+}
+
+// MaskTargetSeg маскирует api_key в одной цели
+// (provider|url|api_key) в стиле secret-полей UI (•••last3).
+func MaskTargetSeg(entry string) string {
 	parts := strings.Split(entry, "|")
 	if len(parts) < 3 {
 		return entry
 	}
 
-	parts[2] = "***"
+	parts[2] = MaskKey(parts[2])
 
 	return strings.Join(parts, "|")
+}
+
+// MaskTargetKeys маскирует api_key во всей строке целей
+// (seg через ';') — для GET /ui/api/settings и логов (AUD-40).
+func MaskTargetKeys(spec string) string {
+	segs := strings.Split(spec, ";")
+
+	for i, seg := range segs {
+		segs[i] = MaskTargetSeg(seg)
+	}
+
+	return strings.Join(segs, ";")
+}
+
+// MaskKey — маскирование ключа (•••last3; короткие — все •).
+func MaskKey(v string) string {
+	if v == "" {
+		return ""
+	}
+
+	if len(v) <= 3 {
+		return strings.Repeat("•", len(v))
+	}
+
+	return "•••" + v[len(v)-3:]
 }
 
 // Target — endpoint метрик одного провайдера.
@@ -211,6 +242,26 @@ func New(cfg Config, reg prometheus.Registerer) *Scraper {
 	return s
 }
 
+// SetTargets горячо заменяет цели скрейпа (AUD-40): цикл
+// скрейпа читает список под мьютексом, рестарт не нужен.
+func (s *Scraper) SetTargets(targets []Target) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.targets = targets
+}
+
+// Targets возвращает копию списка целей под мьютексом.
+func (s *Scraper) Targets() []Target {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	out := make([]Target, len(s.targets))
+	copy(out, s.targets)
+
+	return out
+}
+
 // Run скрейпит targets каждые interval до отмены ctx.
 func (s *Scraper) Run(ctx context.Context) {
 	ticker := time.NewTicker(s.interval)
@@ -239,11 +290,16 @@ func (s *Scraper) scrapeOnce(ctx context.Context) {
 		err      error
 	}
 
-	results := make([]result, len(s.targets))
+	s.mu.Lock()
+	targets := make([]Target, len(s.targets))
+	copy(targets, s.targets)
+	s.mu.Unlock()
+
+	results := make([]result, len(targets))
 
 	var wg sync.WaitGroup
 
-	for i, target := range s.targets {
+	for i, target := range targets {
 		wg.Add(1)
 
 		go func(i int, target Target) {
@@ -288,8 +344,28 @@ func (s *Scraper) scrapeOnce(ctx context.Context) {
 
 	// Успешные провайдеры заменяют снимок; провайдеры с ошибками
 	// сохраняют последний удачный снимок (устаревание сигнализирует
-	// provider_metrics_up=0). Targets статичны на время жизни
-	// процесса, поэтому удаление записей не требуется.
+	// provider_metrics_up=0). AUD-40: цели меняются горячо
+	// (SetTargets), поэтому провайдеры, удалённые из списка,
+	// вычищаются из снимка и из меток gauge-векторов — иначе
+	// их устаревшие метрики экспонировались бы вечно.
+	current := make(map[string]bool, len(targets))
+
+	for _, target := range targets {
+		current[target.Provider] = true
+	}
+
+	for provider := range s.snapshot {
+		if current[provider] {
+			continue
+		}
+
+		delete(s.snapshot, provider)
+
+		s.up.DeletePartialMatch(prometheus.Labels{providerLabel: provider})
+		s.errors.DeletePartialMatch(prometheus.Labels{providerLabel: provider})
+		s.lastTS.DeletePartialMatch(prometheus.Labels{providerLabel: provider})
+	}
+
 	for provider, families := range merged {
 		s.snapshot[provider] = families
 	}

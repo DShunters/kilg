@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -40,6 +41,7 @@ import (
 	"github.com/kafka-llm-gateway/gateway/internal/observability"
 	"github.com/kafka-llm-gateway/gateway/internal/providermetrics"
 	"github.com/kafka-llm-gateway/gateway/internal/providers"
+	"github.com/kafka-llm-gateway/gateway/internal/providers/embedding"
 	"github.com/kafka-llm-gateway/gateway/internal/providers/heavy"
 	"github.com/kafka-llm-gateway/gateway/internal/providers/litellm"
 	"github.com/kafka-llm-gateway/gateway/internal/providers/ollama"
@@ -57,10 +59,22 @@ func main() {
 	reg := prometheus.NewRegistry()
 	metrics := observability.NewMetrics(reg)
 
+	// AUD-39: состояние HA-кластера embeddings для hot-apply
+	// (настройки меняются без рестарта).
+	embedState := &embedHotState{
+		mode:    cfg.EmbeddingMode,
+		timeout: cfg.EmbeddingTimeout,
+	}
+
 	// AUD-37: административный UI (встроенный SPA + session-
 	// авторизация). Инициализация до defer'ов — паттерн os.Exit
 	// как у producer.
-	uiSrv := initUIServer(cfg, log, logLevelVar)
+	var srvHolder *api.Server
+	var scraper *providermetrics.Scraper
+
+	uiSrv := initUIServer(
+		cfg, log, logLevelVar, embedState, &srvHolder, &scraper,
+	)
 
 	producer, err := kafka.NewProducerWithOptions(
 		cfg.KafkaBrokers,
@@ -108,6 +122,12 @@ func main() {
 	srv := api.NewServer(cfg, producer, topics, rt, jm, dispatch, replay, metrics, log, provs)
 	srv.SetMetricsHandler(newMetricsHandler(reg))
 
+	// AUD-39: HA-кластер embeddings; при пустом
+	// EMBEDDING_PROVIDERS кластер не создаётся (legacy-путь).
+	setupEmbedCluster(srv, embedState, cfg, log)
+
+	srvHolder = srv
+
 	// AUD-37: UI-mount оборачивает API handler: /ui/api/* и
 	// статика SPA — в UI, остальные пути — без изменений.
 	handler := selectHandler(srv, uiSrv)
@@ -136,22 +156,26 @@ func main() {
 
 	// AUD-34: скрейпер метрик провайдеров (heavy/litellm/...):
 	// фоновый опрос endpoints'ов и ре-экспозиция на registry
-	// gateway с меткой provider.
-	if cfg.ProviderMetricsEnabled && len(cfg.ProviderMetricsTargets) > 0 {
-		providerScraper := providermetrics.New(providermetrics.Config{
+	// gateway с меткой provider. AUD-40: скрапер создаётся
+	// при включённом провайдере-метрике даже без целей —
+	// тогда цели можно включить горячо из настроек.
+	if cfg.ProviderMetricsEnabled {
+		scraper = providermetrics.New(providermetrics.Config{
 			Targets:  cfg.ProviderMetricsTargets,
 			Interval: cfg.ProviderMetricsInterval,
 			Timeout:  cfg.ProviderMetricsTimeout,
 			Log:      log,
 		}, reg)
 
-		go providerScraper.Run(ctx)
+		go scraper.Run(ctx)
 
-		log.Info(
-			"provider metrics scraper started",
-			"targets", len(cfg.ProviderMetricsTargets),
-			"interval", cfg.ProviderMetricsInterval,
-		)
+		if len(cfg.ProviderMetricsTargets) > 0 {
+			log.Info(
+				"provider metrics scraper started",
+				"targets", len(cfg.ProviderMetricsTargets),
+				"interval", cfg.ProviderMetricsInterval,
+			)
+		}
 	}
 
 	errCh := make(chan error, 1)
@@ -215,12 +239,147 @@ func kafkaTLS(cfg config.Config) kafka.TLSConfig {
 	}
 }
 
+// makeApplyHot строит ApplyHot-колбэк для UI-настроек
+// (AUD-37/AUD-39/AUD-40): cyclomatic-разгрузка initUIServer.
+func makeApplyHot(
+	logLevelVar *slog.LevelVar,
+	embed *embedHotState,
+	srvHolder **api.Server,
+	scraperHolder **providermetrics.Scraper,
+) func(string, string) error {
+	inner := func(key string, value string) error {
+		switch key {
+		case "LOG_LEVEL":
+			logLevelVar.Set(observability.ParseLevel(value))
+			return nil
+		case "PROVIDER_METRICS_TARGETS":
+			// AUD-40: цели скрапа меняются горячо.
+			targets, _ := providermetrics.ParseTargets(value)
+
+			if *scraperHolder != nil {
+				(*scraperHolder).SetTargets(targets)
+			}
+
+			return nil
+		case "EMBEDDING_MODE", "EMBEDDING_PROVIDERS",
+			"EMBEDDING_TIMEOUT":
+			cluster, err := embed.apply(key, value)
+			if err != nil {
+				return err
+			}
+
+			if *srvHolder != nil {
+				(*srvHolder).SetEmbeddingCluster(cluster)
+			}
+
+			return nil
+		default:
+			return fmt.Errorf(
+				"hot apply не поддерживается для %s", key,
+			)
+		}
+	}
+
+	// AUD-40: после горячего применения обновляем env
+	// процесса — иначе GET /ui/api/settings и наследование
+	// ключей читают устаревшее значение.
+	return func(key string, value string) error {
+		if err := inner(key, value); err != nil {
+			return err
+		}
+
+		_ = os.Setenv(key, value)
+
+		return nil
+	}
+}
+
+// setupEmbedCluster собирает HA-кластер embeddings на старте
+// и устанавливает его в сервер (AUD-39).
+func setupEmbedCluster(
+	srv *api.Server,
+	embed *embedHotState,
+	cfg config.Config,
+	log *slog.Logger,
+) {
+	cluster, cerr := embed.apply(
+		"EMBEDDING_PROVIDERS", cfg.EmbeddingProviders,
+	)
+
+	if cerr != nil {
+		log.Warn("embedding cluster disabled", "err", cerr)
+		return
+	}
+
+	if cluster != nil {
+		srv.SetEmbeddingCluster(cluster)
+	}
+}
+
+// embedHotState — состояние HA-кластера embeddings для
+// hot-apply (AUD-39): режим, спецификации и таймаут живой
+// конфигурации; apply пересобирает кластер по ключу.
+type embedHotState struct {
+	mu      sync.Mutex
+	mode    string
+	specs   []config.EmbeddingProviderSpec
+	timeout time.Duration
+}
+
+// apply обновляет состояние по ключу и возвращает новый
+// кластер (nil = кластер выключен, legacy-путь).
+func (st *embedHotState) apply(
+	key string,
+	value string,
+) (*embedding.Cluster, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+
+	switch key {
+	case "EMBEDDING_MODE":
+		if !config.ValidEmbeddingMode(value) {
+			return nil, fmt.Errorf(
+				"EMBEDDING_MODE: неизвестный режим %q", value,
+			)
+		}
+
+		st.mode = value
+	case "EMBEDDING_PROVIDERS":
+		specs, err := config.ParseEmbeddingProviders(value)
+		if err != nil {
+			return nil, err
+		}
+
+		st.specs = specs
+	case "EMBEDDING_TIMEOUT":
+		d, err := time.ParseDuration(value)
+		if err != nil || d <= 0 {
+			return nil, fmt.Errorf(
+				"EMBEDDING_TIMEOUT: %q", value,
+			)
+		}
+
+		st.timeout = d
+	default:
+		return nil, fmt.Errorf("embed apply: ключ %s", key)
+	}
+
+	if len(st.specs) == 0 {
+		return nil, nil
+	}
+
+	return embedding.New(st.specs, st.mode, st.timeout)
+}
+
 // initUIServer создаёт UI-сервер (AUD-37); при ошибке — os.Exit.
 // Возвращает nil, если UI выключен (UI_ENABLED=false).
 func initUIServer(
 	cfg config.Config,
 	log *slog.Logger,
 	logLevelVar *slog.LevelVar,
+	embed *embedHotState,
+	srvHolder **api.Server,
+	scraperHolder **providermetrics.Scraper,
 ) *ui.Server {
 	if !cfg.UIEnabled {
 		return nil
@@ -229,14 +388,14 @@ func initUIServer(
 	uiSrv, uiErr := ui.New(ui.Config{
 		EnvFile: cfg.EnvFile,
 		// ApplyHot — hot-применение настроек к процессу
-		// (AUD-37 Settings). Пока hot-поле одно: LOG_LEVEL.
-		ApplyHot: func(key, value string) error {
-			if key != "LOG_LEVEL" {
-				return fmt.Errorf("hot apply не поддерживается для %s", key)
-			}
-			logLevelVar.Set(observability.ParseLevel(value))
-			return nil
-		},
+		// (AUD-37 Settings): LOG_LEVEL и HA-кластер
+		// embeddings (AUD-39).
+		// ApplyHot — hot-применение настроек к процессу
+		// (AUD-37 Settings): LOG_LEVEL, HA-кластер embeddings
+		// (AUD-39) и цели скрапа (AUD-40).
+		ApplyHot: makeApplyHot(
+			logLevelVar, embed, srvHolder, scraperHolder,
+		),
 		Enabled:          cfg.UIEnabled,
 		User:             cfg.UIAdminUser,
 		Password:         cfg.UIAdminPassword,

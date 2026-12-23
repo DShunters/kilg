@@ -68,7 +68,8 @@ func TestParseTargetsWarningsMaskKey(t *testing.T) {
 		t.Errorf("warning leaks apiKey: %s", joined)
 	}
 
-	if !strings.Contains(joined, "***") {
+	// AUD-40: единая маска секретов (•••last3).
+	if !strings.Contains(joined, "•••ret") {
 		t.Errorf("warning missing mask: %s", joined)
 	}
 }
@@ -473,4 +474,87 @@ func upGaugesByProvider(
 	}
 
 	return up
+}
+
+// TestSetTargetsHotSwap — AUD-40: цели скрапа меняются
+// горячо без рестарта.
+func TestSetTargetsHotSwap(t *testing.T) {
+	s := New(Config{Targets: []Target{{Provider: "a", URL: "http://a"}}},
+		prometheus.NewRegistry())
+
+	if len(s.Targets()) != 1 {
+		t.Fatalf("targets = %v", s.Targets())
+	}
+
+	s.SetTargets([]Target{
+		{Provider: "b", URL: "http://b"},
+		{Provider: "c", URL: "http://c"},
+	})
+
+	got := s.Targets()
+	if len(got) != 2 || got[0].Provider != "b" {
+		t.Errorf("targets after swap = %v", got)
+	}
+}
+
+// TestSetTargetsPurgeStaleSnapshot — AUD-40: после горячего
+// удаления цели провайдер вычищается из снимка и из меток
+// gauge-векторов (иначе устаревшие метрики экспонировались бы).
+func TestSetTargetsPurgeStaleSnapshot(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("llamacpp:requests_processing 1\n"))
+	})
+
+	srvA := httptest.NewServer(handler)
+	defer srvA.Close()
+
+	srvB := httptest.NewServer(handler)
+	defer srvB.Close()
+
+	reg := prometheus.NewRegistry()
+
+	s := New(Config{Targets: []Target{
+		{Provider: "a", URL: srvA.URL},
+		{Provider: "b", URL: srvB.URL},
+	}}, reg)
+
+	s.scrapeOnce(context.Background())
+
+	s.mu.Lock()
+	snapshotLen := len(s.snapshot)
+	s.mu.Unlock()
+
+	if snapshotLen != 2 {
+		t.Fatalf("snapshot = %d, want 2", snapshotLen)
+	}
+
+	s.SetTargets([]Target{{Provider: "a", URL: srvA.URL}})
+	s.scrapeOnce(context.Background())
+
+	s.mu.Lock()
+	_, stale := s.snapshot["b"]
+	s.mu.Unlock()
+
+	if stale {
+		t.Error("stale snapshot entry for removed provider b")
+	}
+
+	mfs, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, mf := range mfs {
+		if mf.GetName() != "provider_metrics_up" {
+			continue
+		}
+
+		for _, m := range mf.GetMetric() {
+			for _, l := range m.GetLabel() {
+				if l.GetName() == providerLabel && l.GetValue() == "b" {
+					t.Error("stale up series for removed provider b")
+				}
+			}
+		}
+	}
 }

@@ -162,11 +162,25 @@ function renderServerSettings(host, data, saveResp, fieldErrors) {
             '<div class="card" style="margin-bottom:14px"><div class="card-head"><h3>' +
                 esc(g) + "</h3></div>";
         for (const f of byGroup.get(g)) {
+            // AUD-39: провайдеры embeddings — структурный редактор
+            // вместо сырого JSON-текстбокса.
+            if (f.key === "EMBEDDING_PROVIDERS") {
+                html += embedProvidersEditor(f, fieldErrors[f.key] ?? "");
+                continue;
+            }
+            // AUD-40: цели скрапа — тот же структурный вид, что и
+            // embedding-провайдеры (api_key маскирован).
+            if (f.key === "PROVIDER_METRICS_TARGETS") {
+                html += targetsEditor(f, fieldErrors[f.key] ?? "");
+                continue;
+            }
             html += serverFieldRow(f, fieldErrors[f.key] ?? "");
         }
         html += "</div>";
     }
     host.innerHTML = html;
+    wireEmbedEditor(host);
+    wireTargetsEditor(host);
 }
 /** Баннер результата сохранения. */
 function saveBanner(r) {
@@ -326,4 +340,203 @@ function setSaveResult(host, html) {
 /** Экранирование для querySelector-идентификатора. */
 function cssEscape(s) {
     return s.replace(/([^a-zA-Z0-9_-])/g, "\\$1");
+}
+const EMBED_TYPE_OPTIONS = ["ollama", "openai"];
+/** Рендерит структурный редактор EMBEDDING_PROVIDERS. */
+function embedProvidersEditor(f, error) {
+    let rows = [];
+    try {
+        const parsed = JSON.parse(f.value || "[]");
+        if (Array.isArray(parsed))
+            rows = parsed.map(embedRowFromSpec);
+    }
+    catch {
+        rows = [];
+    }
+    const badgeHtml = '<span class="badge" style="margin-left:6px">hot</span>';
+    return ('<div class="field" style="margin-bottom:12px" id="embedEditor">' +
+        '<label for="sf_EMBEDDING_PROVIDERS">' + esc(f.label) +
+        ' <span class="muted" style="font-family:monospace;font-size:11px">' + esc(f.key) + "</span>" +
+        badgeHtml + "</label>" +
+        '<div class="muted small" style="margin-bottom:6px">Провайдеры одной модели ' +
+        "объединяются в HA-кластер: reliability — failover, parallel — шардинг " +
+        "input, quality — строгий primary. Пусто = legacy (только ollama).</div>" +
+        '<div id="embedRows">' +
+        rows.map(embedRowHtml).join("") +
+        "</div>" +
+        '<button class="btn" id="embedAdd" type="button" style="margin-top:6px">+ провайдер</button>' +
+        // Скрытый носитель значения для saveServerSettings.
+        '<input type="hidden" id="sf_EMBEDDING_PROVIDERS" value="' + esc(f.value) + '">' +
+        (error
+            ? '<div class="small" style="color:var(--error);margin-top:4px">' + esc(error) + "</div>"
+            : "") +
+        "</div>");
+}
+/** Строка редактора провайдера. */
+function embedRowHtml(r) {
+    const typeOpts = EMBED_TYPE_OPTIONS.map((t) => '<option value="' + t + '"' + (t === r.type ? " selected" : "") + ">" + t + "</option>").join("");
+    return ('<div class="emb-row" style="display:grid;grid-template-columns:1fr 110px 2fr 1.5fr 1fr 90px 32px;gap:6px;margin-bottom:6px">' +
+        '<input class="btn" data-f="name" placeholder="name" value="' + esc(r.name) + '">' +
+        '<select class="btn" data-f="type">' + typeOpts + "</select>" +
+        '<input class="btn" data-f="url" placeholder="http://host:11434" value="' + esc(r.url) + '">' +
+        '<input class="btn" data-f="models" placeholder="model1, model2" value="' + esc(r.models) + '">' +
+        '<input class="btn" type="password" data-f="api_key" ' +
+        'placeholder="' + esc(keyPlaceholder(r.api_key)) + '" autocomplete="off">' +
+        '<input class="btn" data-f="timeout_sec" placeholder="сек" value="' + esc(r.timeout_sec) + '">' +
+        '<button class="btn" data-act="del" type="button" title="удалить">✕</button>' +
+        "</div>");
+}
+/** EmbedRow из JSON-спецификации провайдера. */
+function embedRowFromSpec(s) {
+    const models = Array.isArray(s.models) ? s.models.join(", ") : "";
+    const timeout = s.timeout_sec;
+    return {
+        name: typeof s.name === "string" ? s.name : "",
+        url: typeof s.url === "string" ? s.url : "",
+        type: typeof s.type === "string" ? s.type : "ollama",
+        models,
+        api_key: typeof s.api_key === "string" ? s.api_key : "",
+        timeout_sec: typeof timeout === "number" && timeout > 0 ? String(timeout) : "",
+    };
+}
+/** Привязка событий редактора провайдеров. */
+function wireEmbedEditor(host) {
+    const editor = host.querySelector("#embedEditor");
+    if (!editor)
+        return;
+    const add = editor.querySelector("#embedAdd");
+    add?.addEventListener("click", () => {
+        const rows = editor.querySelector("#embedRows");
+        rows?.insertAdjacentHTML("beforeend", embedRowHtml(emptyEmbedRow()));
+        syncEmbedValue(editor);
+    });
+    editor.addEventListener("input", () => syncEmbedValue(editor));
+    editor.addEventListener("change", () => syncEmbedValue(editor));
+    editor.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-act=del]");
+        if (!btn)
+            return;
+        btn.closest(".emb-row")?.remove();
+        syncEmbedValue(editor);
+    });
+}
+/** Placeholder для password-инпута api_key (маска из GET). */
+function keyPlaceholder(mask) {
+    if (mask === "")
+        return "api_key (не задан)";
+    if (mask.startsWith("•"))
+        return mask + " (задан)";
+    return mask;
+}
+/** Рендерит структурный редактор PROVIDER_METRICS_TARGETS. */
+function targetsEditor(f, error) {
+    let rows = [];
+    for (const seg of (f.value || "").split(";")) {
+        const trimmed = seg.trim();
+        if (trimmed === "")
+            continue;
+        const parts = trimmed.split("|");
+        if (parts.length < 2)
+            continue;
+        rows.push({
+            provider: parts[0] ?? "",
+            url: parts[1] ?? "",
+            api_key: parts[2] ?? "",
+        });
+    }
+    return ('<div class="field" style="margin-bottom:12px" id="targetsEditor">' +
+        '<label for="sf_PROVIDER_METRICS_TARGETS">' + esc(f.label) +
+        ' <span class="muted" style="font-family:monospace;font-size:11px">' + esc(f.key) + "</span>" +
+        '<span class="badge" style="margin-left:6px">hot</span></label>' +
+        '<div class="muted small" style="margin-bottom:6px">Цели в формате ' +
+        "provider|url[|api_key]; несколько целей через ';'. Пустой api_key " +
+        "при сохранении = оставить текущий.</div>" +
+        '<div id="targetRows">' +
+        rows.map(targetRowHtml).join("") +
+        "</div>" +
+        '<button class="btn" id="targetAdd" type="button" style="margin-top:6px">+ цель</button>' +
+        '<input type="hidden" id="sf_PROVIDER_METRICS_TARGETS" value="' + esc(f.value) + '">' +
+        (error
+            ? '<div class="small" style="color:var(--error);margin-top:4px">' + esc(error) + "</div>"
+            : "") +
+        "</div>");
+}
+/** Строка редактора цели скрапа. */
+function targetRowHtml(r) {
+    return ('<div class="target-row" style="display:grid;grid-template-columns:1fr 2.5fr 1.5fr 32px;gap:6px;margin-bottom:6px">' +
+        '<input class="btn" data-f="provider" placeholder="provider" value="' + esc(r.provider) + '">' +
+        '<input class="btn" data-f="url" placeholder="http://host:9400/metrics" value="' + esc(r.url) + '">' +
+        '<input class="btn" type="password" data-f="api_key" placeholder="' + esc(keyPlaceholder(r.api_key)) + '" autocomplete="off">' +
+        '<button class="btn" data-act="del" type="button" title="удалить">✕</button>' +
+        "</div>");
+}
+/** Привязка событий редактора целей скрапа. */
+function wireTargetsEditor(host) {
+    const editor = host.querySelector("#targetsEditor");
+    if (!editor)
+        return;
+    const add = editor.querySelector("#targetAdd");
+    add?.addEventListener("click", () => {
+        const rows = editor.querySelector("#targetRows");
+        rows?.insertAdjacentHTML("beforeend", targetRowHtml({ provider: "", url: "", api_key: "" }));
+        syncTargetsValue(editor);
+    });
+    editor.addEventListener("input", () => syncTargetsValue(editor));
+    editor.addEventListener("change", () => syncTargetsValue(editor));
+    editor.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-act=del]");
+        if (!btn)
+            return;
+        btn.closest(".target-row")?.remove();
+        syncTargetsValue(editor);
+    });
+}
+/** Сериализует строки целей в скрытое поле значения. */
+function syncTargetsValue(editor) {
+    const hidden = editor.querySelector("#sf_PROVIDER_METRICS_TARGETS");
+    if (!hidden)
+        return;
+    const rows = Array.from(editor.querySelectorAll(".target-row"))
+        .map((row) => ({
+        provider: row.querySelector('[data-f="provider"]')?.value ?? "",
+        url: row.querySelector('[data-f="url"]')?.value ?? "",
+        api_key: row.querySelector('[data-f="api_key"]')?.value ?? "",
+    }))
+        .filter((r) => r.provider !== "" || r.url !== "");
+    hidden.value = rows
+        .map((r) => (r.api_key !== "" ? r.provider + "|" + r.url + "|" + r.api_key : r.provider + "|" + r.url))
+        .join(";");
+}
+/** Пустая строка редактора. */
+function emptyEmbedRow() {
+    return { name: "", url: "", type: "ollama", models: "", api_key: "", timeout_sec: "" };
+}
+/** Сериализует строки редактора в скрытое поле значения. */
+function syncEmbedValue(editor) {
+    const hidden = editor.querySelector("#sf_EMBEDDING_PROVIDERS");
+    if (!hidden)
+        return;
+    const rows = Array.from(editor.querySelectorAll(".emb-row"))
+        .map(embedRowFromDom)
+        .filter((r) => r.name !== "" || r.url !== "" || r.models !== "");
+    hidden.value = JSON.stringify(rows.map((r) => ({
+        name: r.name,
+        url: r.url,
+        type: r.type,
+        models: r.models.split(",").map((m) => m.trim()).filter((m) => m !== ""),
+        ...(r.api_key !== "" ? { api_key: r.api_key } : {}),
+        ...(r.timeout_sec !== "" ? { timeout_sec: Number(r.timeout_sec) } : {}),
+    })));
+}
+/** EmbedRow из DOM-строки редактора. */
+function embedRowFromDom(row) {
+    const val = (f) => row.querySelector('[data-f="' + f + '"]')?.value ?? "";
+    return {
+        name: val("name"),
+        url: val("url"),
+        type: val("type"),
+        models: val("models"),
+        api_key: val("api_key"),
+        timeout_sec: val("timeout_sec"),
+    };
 }

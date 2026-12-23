@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kafka-llm-gateway/gateway/internal/providermetrics"
 )
 
 // FieldType — тип поля настройки (контрол ввода в UI + правило
@@ -61,16 +63,17 @@ const (
 
 // Group names (порядок групп — порядок в FieldRegistry).
 const (
-	groupHTTP    = "HTTP / gateway"
-	groupKafka   = "Kafka"
-	groupHeavy   = "Heavy LLM"
-	groupLitellm = "LiteLLM"
-	groupOllama  = "Ollama"
-	groupMisc    = "Маршрутизация / Misc"
-	groupMetrics = "Метрики провайдеров (AUD-34)"
-	groupUI      = "Административный UI (AUD-37)"
-	groupContext = "Контекстные окна (AUD-37)"
-	groupJobs    = "Задачи (AUD-37)"
+	groupHTTP       = "HTTP / gateway"
+	groupKafka      = "Kafka"
+	groupHeavy      = "Heavy LLM"
+	groupLitellm    = "LiteLLM"
+	groupOllama     = "Ollama"
+	groupMisc       = "Маршрутизация / Misc"
+	groupMetrics    = "Метрики провайдеров (AUD-34)"
+	groupUI         = "Административный UI (AUD-37)"
+	groupContext    = "Контекстные окна (AUD-37)"
+	groupJobs       = "Задачи (AUD-37)"
+	groupEmbeddings = "Embeddings (HA) (AUD-39)"
 )
 
 // FieldRegistry — все поля настроек, доступные в UI.
@@ -189,6 +192,19 @@ func FieldRegistry() []FieldMeta {
 		{Key: "OLLAMA_MAX_TOKENS", Label: "Max tokens (ollama)", Group: groupOllama,
 			Type: FieldInt, Default: "2000", Editable: true, Restart: true},
 
+		// ---- Embeddings (HA) ----
+		{Key: "EMBEDDING_MODE", Label: "Режим HA (embeddings)", Group: groupEmbeddings,
+			Type: FieldEnum, Default: "reliability",
+			Enum:     []string{"reliability", "parallel", "quality"},
+			Editable: true, Hot: true, Restart: false,
+			Help: "reliability — failover-цепочка; parallel — шардинг input по совместимым провайдерам; quality — строгий одиночный primary"},
+		{Key: "EMBEDDING_PROVIDERS", Label: "Провайдеры embeddings (JSON)", Group: groupEmbeddings,
+			Type: FieldString, Default: "", Editable: true, Hot: true, Restart: false,
+			Help: `JSON-массив: [{"name","url","type":"ollama|openai","models":["..."],"api_key","timeout_sec"}]; пусто = legacy-поведение (только ollama)`},
+		{Key: "EMBEDDING_TIMEOUT", Label: "Timeout попытки (embeddings)", Group: groupEmbeddings,
+			Type: FieldDuration, Default: "120s", Editable: true, Hot: true, Restart: false,
+			Help: "Таймаут одной попытки embedding-запроса к провайдеру кластера"},
+
 		// ---- Маршрутизация / Misc ----
 		{Key: "DEFAULT_MODEL", Label: "Модель по умолчанию", Group: groupMisc,
 			Type: FieldString, Default: "heavy", Editable: true, Restart: true,
@@ -208,7 +224,7 @@ func FieldRegistry() []FieldMeta {
 		{Key: "PROVIDER_METRICS_TIMEOUT", Label: "Таймаут скрапа", Group: groupMetrics,
 			Type: FieldDuration, Default: "10s", Editable: true, Restart: true},
 		{Key: "PROVIDER_METRICS_TARGETS", Label: "Цели скрапа", Group: groupMetrics,
-			Type: FieldTargets, Default: "", Editable: true, Restart: true,
+			Type: FieldTargets, Default: "", Editable: true, Hot: true, Restart: false,
 			Help: "provider|url|api_key;provider|url — несколько целей через ';'"},
 
 		// ---- Административный UI ----
@@ -448,17 +464,23 @@ func validateTargets(value string) error {
 			return fmt.Errorf("пустая цель в targets")
 		}
 
+		// AUD-40: в сообщениях не эхоим api_key.
+		masked := providermetrics.MaskTargetSeg(seg)
+
 		parts := strings.Split(seg, "|")
 		if len(parts) < 2 || len(parts) > 3 {
-			return fmt.Errorf("цель %q: ожидается provider|url[|api_key]", seg)
+			return fmt.Errorf(
+				"цель %q: ожидается provider|url[|api_key]",
+				masked,
+			)
 		}
 
 		if strings.TrimSpace(parts[0]) == "" {
-			return fmt.Errorf("цель %q: пустой provider", seg)
+			return fmt.Errorf("цель %q: пустой provider", masked)
 		}
 
 		if strings.TrimSpace(parts[1]) == "" {
-			return fmt.Errorf("цель %q: пустой url", seg)
+			return fmt.Errorf("цель %q: пустой url", masked)
 		}
 	}
 
