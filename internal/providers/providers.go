@@ -33,7 +33,11 @@ type Provider interface {
 	// Model returns the default model id.
 	Model() string
 	// Complete runs a chat completion, emitting raw SSE events on the
-	// channel. The channel is closed when the stream ends or errors.
+	// channel. Контракт: Complete ОБЯЗАН закрыть events на КАЖДОМ
+	// пути возврата (успех и любая ошибка) перед возвратом —
+	// консюмеры завершают for range events только по close;
+	// незакрытый канал = вечное зависание запроса (AUD-38 bugfix:
+	// ollama error-пути).
 	Complete(ctx context.Context, req *ChatRequest, events chan<- ProviderEvent) error
 }
 

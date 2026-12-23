@@ -438,3 +438,72 @@ func TestClientIdentity(t *testing.T) {
 		t.Errorf("caps should NOT declare tools/developer/video: %+v", caps)
 	}
 }
+
+// TestCompleteErrorPathsCloseEvents — регрессия AUD-38 bugfix:
+// ollama-клиент обязан закрыть events на ВСЕХ путях возврата.
+// Раньше error-пути (Do error, 5xx, bad JSON) возвращались без
+// close, и консюмер `for range events` в api/worker зависал
+// навсегда (запрос «висел» вместо ошибки).
+func TestCompleteErrorPathsCloseEvents(t *testing.T) {
+	// (a) сервер отвечает 500.
+	srv500 := httptest.NewServer(
+		http.HandlerFunc(
+			func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"error":"boom"}`))
+			},
+		),
+	)
+	defer srv500.Close()
+
+	// (b) сервер отвечает 200 с невалидным JSON.
+	srvBad := httptest.NewServer(
+		http.HandlerFunc(
+			func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{not json`))
+			},
+		),
+	)
+	defer srvBad.Close()
+
+	cases := []struct {
+		name string
+		url  string
+	}{
+		{"server 500", srv500.URL},
+		{"bad json body", srvBad.URL},
+		{"connection refused", "http://127.0.0.1:1"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := New(config.Config{
+				OllamaURL:   tc.url,
+				OllamaModel: "test-model",
+			})
+
+			events := make(chan providers.ProviderEvent, 64)
+
+			err := c.Complete(context.Background(),
+				&providers.ChatRequest{
+					Model: "test-model",
+					Messages: []providers.Message{
+						{Role: "user", Content: "hi"},
+					},
+				}, events)
+
+			if err == nil {
+				t.Fatal("expected error")
+			}
+
+			// Канал закрыт: range завершается, receive — ok=false.
+			for range events {
+			}
+
+			if _, ok := <-events; ok {
+				t.Error("events channel not closed")
+			}
+		})
+	}
+}

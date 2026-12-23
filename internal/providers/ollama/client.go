@@ -69,8 +69,12 @@ func New(cfg config.Config) *Client {
 		TLSClientConfig: &tls.Config{
 			MinVersion: tls.VersionTLS12,
 		},
-		TLSHandshakeTimeout:   10 * time.Second,
-		ResponseHeaderTimeout: 2 * time.Minute,
+		TLSHandshakeTimeout: 10 * time.Second,
+		// ResponseHeaderTimeout=0: при stream=false Ollama
+		// шлёт заголовки только ПОСЛЕ завершения генерации
+		// (легко >2 минут); лимитом служит OllamaTimeout
+		// (context), а не transport.
+		ResponseHeaderTimeout: 0,
 		MaxIdleConns:          16,
 		IdleConnTimeout:       90 * time.Second,
 	}
@@ -128,6 +132,11 @@ func (c *Client) Complete(
 	req *providers.ChatRequest,
 	events chan<- providers.ProviderEvent,
 ) error {
+	// Контракт providers.Provider: Complete ОБЯЗАН закрыть
+	// events на ВСЕХ путях возврата — иначе консюмер
+	// (for range events) зависает навсегда на любой ошибке.
+	defer close(events)
+
 	if req.Stream {
 		return c.completeStreaming(ctx, req, events)
 	}
@@ -183,7 +192,6 @@ func (c *Client) completeStreaming(
 			Err:  err,
 		}
 
-		close(events)
 		return err
 	}
 
@@ -218,7 +226,6 @@ func (c *Client) completeStreaming(
 					Err:  eventErr,
 				}
 
-				close(events)
 				return eventErr
 			}
 
@@ -301,7 +308,6 @@ func (c *Client) completeStreaming(
 					Err:  eventErr,
 				}
 
-				close(events)
 				return eventErr
 			}
 
@@ -313,7 +319,6 @@ func (c *Client) completeStreaming(
 		Type: providers.EventDone,
 	}
 
-	close(events)
 	return nil
 }
 
@@ -365,7 +370,6 @@ func (c *Client) completeNonStreaming(
 			Err:  err,
 		}
 
-		close(events)
 		return err
 	}
 
@@ -389,7 +393,6 @@ func (c *Client) completeNonStreaming(
 			Err:  eventErr,
 		}
 
-		close(events)
 		return eventErr
 	}
 
@@ -437,7 +440,6 @@ func (c *Client) completeNonStreaming(
 			Err:  eventErr,
 		}
 
-		close(events)
 		return eventErr
 	}
 
@@ -451,7 +453,6 @@ func (c *Client) completeNonStreaming(
 		Type: providers.EventDone,
 	}
 
-	close(events)
 	return nil
 }
 
