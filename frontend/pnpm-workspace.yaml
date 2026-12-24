@@ -1,8 +1,8 @@
-# pnpm 10+ читает настройки только отсюда: поле "pnpm" в
-# package.json игнорируется (pnpm 12 печатает WARN).
+# Настройки сборки frontend: esbuild — единственный пакет с
+# postinstall. pnpm 10 понимает только onlyBuiltDependencies,
+# pnpm 12 — только allowBuilds (карту пакетов); каждый игнорирует
+# «чужой» ключ молча, поэтому держим оба.
 onlyBuiltDependencies:
   - esbuild
-
-# make/pnpm без TTY: pnpm 12 спрашивает подтверждение удаления
-# node_modules при смене настроек — в CI/make подтверждаем сразу.
-confirmModulesPurge: false
+allowBuilds:
+  esbuild: true

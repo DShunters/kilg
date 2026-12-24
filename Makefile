@@ -105,7 +105,11 @@ frontend: ## Build admin UI frontend (frontend/ -> internal/ui/static)
 		exit 1; \
 	}; \
 	if command -v pnpm >/dev/null 2>&1; then \
-		cd frontend && pnpm install --no-frozen-lockfile && pnpm run build; \
+		cd frontend && \
+		pnpm install --no-frozen-lockfile \
+			--config.confirmModulesPurge=false && \
+		{ [ -t 0 ] && pnpm approve-builds || true; } && \
+		pnpm run build; \
 	elif command -v npx >/dev/null 2>&1; then \
 		echo "pnpm not found — falling back to npx tsc (no global install needed)."; \
 		cd frontend && npx --yes -p typescript@5.9.3 tsc -p tsconfig.json && node copy-assets.mjs; \
