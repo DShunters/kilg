@@ -173,3 +173,64 @@ func mustEvent(id string, seq uint64, typ string) protocol.Event {
 	ev, _ := protocol.NewEvent(id, seq, typ, map[string]string{})
 	return ev
 }
+
+// TestApplyDuplicateEventsWatermark — AUD-43: повторная доставка
+// сообщений worker'а (rebalance/redelivery) не должна искажать
+// счётчики и статус job'а: watermark по sequence отсекает дубли.
+func TestApplyDuplicateEventsWatermark(t *testing.T) {
+	m := NewManager(NewMemoryStore(0))
+
+	m.Ensure("req-1", "litellm", "test-model")
+
+	ev := func(seq uint64, typ string) protocol.Event {
+		return protocol.Event{
+			RequestID: "req-1",
+			Sequence:  seq,
+			Type:      typ,
+		}
+	}
+
+	first := []protocol.Event{
+		ev(0, protocol.TypeQueued),
+		ev(1, protocol.TypeStarted),
+		ev(2, protocol.TypeContent),
+		ev(3, protocol.TypeCompleted),
+	}
+
+	for _, e := range first {
+		m.Apply(e)
+	}
+
+	j, ok := m.Store().Get("req-1")
+	if !ok {
+		t.Fatal("job missing")
+	}
+
+	eventsBefore, seqBefore, statusBefore := j.Events, j.Sequence,
+		j.Status
+
+	// Повторная доставка: те же sequence в ином порядке.
+	second := []protocol.Event{
+		ev(0, protocol.TypeQueued),
+		ev(2, protocol.TypeContent),
+		ev(3, protocol.TypeCompleted),
+	}
+
+	for _, e := range second {
+		m.Apply(e)
+	}
+
+	j, _ = m.Store().Get("req-1")
+
+	if j.Events != eventsBefore {
+		t.Errorf("Events = %d, want %d", j.Events, eventsBefore)
+	}
+
+	if j.Sequence != seqBefore {
+		t.Errorf("Sequence = %d, want %d", j.Sequence, seqBefore)
+	}
+
+	if j.Status != statusBefore {
+		t.Errorf("Status = %s, want %s", j.Status, statusBefore)
+	}
+}

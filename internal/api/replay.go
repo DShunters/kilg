@@ -33,7 +33,10 @@ func (s *Server) replayFrom(ctx context.Context, requestID, afterSeq string, w h
 			continue
 		}
 
-		if ev.Sequence <= after {
+		// AUD-43: сравнение с текущим last, а не с after:
+		// повторная доставка (rebalance/redelivery) могла
+		// записать в топик дубликаты с теми же sequence.
+		if ev.Sequence <= last {
 			continue
 		}
 

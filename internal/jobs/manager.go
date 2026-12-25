@@ -217,6 +217,13 @@ func (m *Manager) Ensure(id, provider, model string) {
 // всегда, независимо от перехода статуса.
 func (m *Manager) Apply(ev protocol.Event) bool {
 	m.store.Update(ev.RequestID, func(j *Job) {
+		// AUD-43: watermark по sequence отсекает дубликаты —
+		// повторную доставку (rebalance/redelivery) worker'а
+		// не применяем повторно: статус и счётчики не искажаются.
+		if ev.Sequence <= j.Sequence && j.Events > 0 {
+			return
+		}
+
 		applyMetadata(j, ev)
 
 		if canTransition(j.Status, ev.Type) {
