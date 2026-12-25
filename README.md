@@ -55,7 +55,18 @@ GET    /v1/chat/completions/{id}/messages
 
 ## VISION
 
-### Мультимодальные запросы: изображения и видео
+
+### Мультимодальные запросы: изображения и видео (Пока до 50 mb порог)
+
+
+```
+./bin/videoask-kilg-darwin-amd64 -key mp123 -model heavy  -max-tokens 4000  -video ~/Downloads/tiger.mp4 -prompt "Опиши видео"
+```
+
+```
+./bin/videoask-kilg-darwin-amd64 -key mp123 -model litellm  -max-tokens 4000  -video ~/Downloads/tiger.mp4 -prompt "Опиши видео"
+```
+
 
 `POST /v1/chat/completions` принимает OpenAI-совместимые
 content-части `image_url` (картинки) и `video_url` (видео) с
