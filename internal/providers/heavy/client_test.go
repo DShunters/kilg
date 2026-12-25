@@ -109,3 +109,25 @@ func TestCompleteErrorPropagates(t *testing.T) {
 		t.Error("expected error event")
 	}
 }
+
+// TestCapabilities: AUD-38 — heavy объявляет полный OpenAI-набор.
+func TestCapabilities(t *testing.T) {
+	client := New(testConfig("http://127.0.0.1:1", heavyModel))
+
+	caps := client.Capabilities()
+
+	for name, enabled := range map[string]bool{
+		"ChatCompletions": caps.ChatCompletions,
+		"Streaming":       caps.Streaming,
+		"ToolCalling":     caps.ToolCalling,
+		"Reasoning":       caps.Reasoning,
+		"DeveloperRole":   caps.DeveloperRole,
+		"Vision":          caps.Vision,
+		"Video":           caps.Video,
+		"JSONMode":        caps.JSONMode,
+	} {
+		if !enabled {
+			t.Errorf("capability %q выключена", name)
+		}
+	}
+}

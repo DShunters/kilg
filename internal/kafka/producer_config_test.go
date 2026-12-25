@@ -99,7 +99,7 @@ func TestProducerSaramaConfigInvalidTLS(t *testing.T) {
 		"",
 		TLSConfig{
 			Enabled: true,
-			CAFile:  "/nonexistent/ca.pem",
+			CAFile:  badCAFile,
 		},
 		0, 0,
 	)
@@ -111,7 +111,7 @@ func TestProducerSaramaConfigInvalidTLS(t *testing.T) {
 func TestNewProducerWithOptionsBadBroker(t *testing.T) {
 	// Некорректный адрес — ошибка construction без дозвона.
 	_, err := NewProducerWithOptions(
-		[]string{"not-a-valid-broker"},
+		[]string{badBrokerAddr},
 		ProducerOptions{},
 	)
 	if err == nil {
@@ -136,7 +136,7 @@ func TestConsumerSetters(t *testing.T) {
 }
 
 func TestReplayReaderSetters(t *testing.T) {
-	r := NewReplayReader([]string{"localhost:9092"}, "llm.events")
+	r := NewReplayReader([]string{"localhost:9092"}, eventsTopic)
 
 	r.SetRewrite("host:9092=other:9093")
 	r.SetTLS(TLSConfig{Enabled: true, ServerName: "kafka.llm.net"})
@@ -156,7 +156,7 @@ func TestReplayReaderSetters(t *testing.T) {
 }
 
 func TestReplayReaderReadAllBadBroker(t *testing.T) {
-	r := NewReplayReader([]string{"not-a-broker"}, "llm.events")
+	r := NewReplayReader([]string{"not-a-broker"}, eventsTopic)
 
 	ctx, cancel := context.WithTimeout(
 		context.Background(), 2*time.Second,

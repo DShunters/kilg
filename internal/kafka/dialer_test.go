@@ -117,11 +117,11 @@ func TestApplyRewrite(t *testing.T) {
 
 func TestTopicsAll(t *testing.T) {
 	t1 := Topics{
-		Requests:  "llm.requests",
-		Events:    "llm.events",
-		Completed: "llm.completed",
-		Failed:    "llm.failed",
-		DLQ:       "llm.dlq",
+		Requests:  testTopic,
+		Events:    eventsTopic,
+		Completed: completedTopic,
+		Failed:    failedTopic,
+		DLQ:       dlqTopic,
 	}
 
 	all := t1.All()
@@ -131,8 +131,8 @@ func TestTopicsAll(t *testing.T) {
 	}
 
 	want := []string{
-		"llm.requests", "llm.events", "llm.completed", "llm.failed",
-		"llm.dlq",
+		testTopic, eventsTopic, completedTopic, failedTopic,
+		dlqTopic,
 	}
 	for i, name := range want {
 		if all[i] != name {

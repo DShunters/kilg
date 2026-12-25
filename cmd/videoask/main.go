@@ -28,10 +28,20 @@ import (
 )
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	os.Exit(runMain(os.Args[1:]))
+}
+
+// runMain выполняет run и возвращает код выхода; отделено от
+// main ради юнит-тестируемости (семантика не меняется: ошибка →
+// exit 1).
+func runMain(args []string) int {
+	if err := run(args); err != nil {
 		fmt.Fprintf(os.Stderr, "videoask: %v\n", err)
-		os.Exit(1)
+
+		return 1
 	}
+
+	return 0
 }
 
 // run парсит флаги и выполняет запрос; defer'ы завершаются до

@@ -90,51 +90,10 @@ func main() {
 		cfg.HeavyHeartbeat,
 	)
 
-	// Worker health/metrics HTTP server.
-	mux := http.NewServeMux()
-
-	mux.Handle(
-		"/metrics",
-		promhttp.HandlerFor(
-			reg,
-			promhttp.HandlerOpts{},
-		),
-	)
-
-	mux.HandleFunc(
-		"/health",
-		func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte("ok"))
-		},
-	)
-
-	// AUD-41: перезапуск worker'а из UI (через proxy gateway'а).
-	// Ответ уходит до drain'а: main будится каналом restartCh.
+	// AUD-41: канал перезапуска — UI будит main через него.
 	restartCh := make(chan struct{}, 1)
 
-	var restarting atomic.Bool
-
-	mux.HandleFunc(
-		"POST /admin/restart",
-		func(w http.ResponseWriter, r *http.Request) {
-			if !restarting.CompareAndSwap(false, true) {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusConflict)
-
-				_, _ = w.Write([]byte(`{"error":"worker already restarting"}`))
-
-				return
-			}
-
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(
-				`{"restarting":true,"component":"worker"}`))
-
-			restartCh <- struct{}{}
-		},
-	)
+	mux := newHTTPMux(restartCh, reg)
 
 	httpServer := &http.Server{
 		Addr:    cfg.WorkerHTTPAddr,
@@ -223,28 +182,117 @@ func main() {
 	runErrCh := make(chan error, 1)
 	go func() { runErrCh <- w.Run(ctx, consumer) }()
 
-	if awaitWorkerStop(
-		ctx, restartCh, runErrCh, stop, httpServer, lagExp,
+	// Typed nil в интерфейсе — не nil: передаём явный nil,
+	// иначе workerShutdown вызовет Close у nil-экспортера.
+	var lagCloser closer
+
+	if lagExp != nil {
+		lagCloser = lagExp
+	}
+
+	restartRequested, fatalErr := awaitWorkerStop(
+		ctx, restartCh, runErrCh, stop, httpServer, lagCloser,
 		producer, log,
-	) {
+	)
+
+	handleWorkerStopResult(restartRequested, fatalErr, log)
+}
+
+// handleWorkerStopResult решает судьбу процесса после
+// awaitWorkerStop: фатальная ошибка consumer'а — exit 1,
+// запрос перезапуска — syscall.Exec. Отделено от main, чтобы
+// не раздувать его cyclomatic complexity.
+func handleWorkerStopResult(
+	restartRequested bool,
+	fatalErr error,
+	log *slog.Logger,
+) {
+	if fatalErr != nil {
+		//nolint:gocritic // выход из процесса: defer'ы не нужны
+		os.Exit(1)
+	}
+
+	if restartRequested {
 		restart.Exec(log, "worker")
 	}
+}
+
+// newHTTPMux собирает HTTP-обвязку worker'а: /metrics, /health
+// и endpoint перезапуска (AUD-41). Вынесено из main ради
+// юнит-тестируемости; семантика не меняется.
+func newHTTPMux(
+	restartCh chan struct{},
+	reg *prometheus.Registry,
+) *http.ServeMux {
+	mux := http.NewServeMux()
+
+	mux.Handle(
+		"/metrics",
+		promhttp.HandlerFor(
+			reg,
+			promhttp.HandlerOpts{},
+		),
+	)
+
+	mux.HandleFunc(
+		"/health",
+		func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("ok"))
+		},
+	)
+
+	// AUD-41: перезапуск worker'а из UI (через proxy gateway'а).
+	// Ответ уходит до drain'а: main будится каналом restartCh.
+	var restarting atomic.Bool
+
+	mux.HandleFunc(
+		"POST /admin/restart",
+		func(w http.ResponseWriter, r *http.Request) {
+			if !restarting.CompareAndSwap(false, true) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusConflict)
+
+				_, _ = w.Write([]byte(`{"error":"worker already restarting"}`))
+
+				return
+			}
+
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(
+				`{"restarting":true,"component":"worker"}`))
+
+			restartCh <- struct{}{}
+		},
+	)
+
+	return mux
+}
+
+// closer — минимальное множество методов *kafka.Producer и
+// *kafka.LagExporter, нужное graceful-остановке; подмена типа
+// ради юнит-тестов без живого брокера (семантика не меняется).
+type closer interface {
+	Close() error
 }
 
 // awaitWorkerStop ждёт завершения consumer'а или сигнала
 // перезапуска и выполняет graceful-остановку (AUD-41).
 // Возвращает true при запрошенном перезапуске; фатальная
-// ошибка consumer'а завершает процесс с кодом 1.
+// ошибка consumer'а возвращается вторым значением — вызывающий
+// завершает процесс с кодом 1 (решение о выходе вынесено из
+// функции ради юнит-тестируемости).
 func awaitWorkerStop(
 	ctx context.Context,
 	restartCh <-chan struct{},
 	runErrCh <-chan error,
 	stop func(),
 	httpServer *http.Server,
-	lagExp *kafka.LagExporter,
-	producer *kafka.Producer,
+	lagExp closer,
+	producer closer,
 	log *slog.Logger,
-) bool {
+) (bool, error) {
 	restartRequested := false
 
 	select {
@@ -256,7 +304,8 @@ func awaitWorkerStop(
 			)
 
 			workerShutdown(httpServer, lagExp, producer, log)
-			os.Exit(1)
+
+			return false, runErr
 		}
 	case <-restartCh:
 		// AUD-41: перезапуск из UI.
@@ -270,7 +319,7 @@ func awaitWorkerStop(
 
 	workerShutdown(httpServer, lagExp, producer, log)
 
-	return restartRequested
+	return restartRequested, nil
 }
 
 // workerShutdown — единая последовательность остановки
@@ -280,8 +329,8 @@ func awaitWorkerStop(
 // не утекают при перезапуске.
 func workerShutdown(
 	httpServer *http.Server,
-	lagExp *kafka.LagExporter,
-	producer *kafka.Producer,
+	lagExp closer,
+	producer closer,
 	log *slog.Logger,
 ) {
 	shutdownCtx, cancel := context.WithTimeout(

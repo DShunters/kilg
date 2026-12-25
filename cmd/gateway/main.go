@@ -159,7 +159,10 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	eventConsumer := kafka.NewConsumer(cfg.KafkaBrokers, cfg.KafkaConsumerGroup, cfg.KafkaEventsTopic, cfg.KafkaConsumerStart)
+	eventConsumer := kafka.NewConsumer(
+		cfg.KafkaBrokers, cfg.KafkaConsumerGroup,
+		cfg.KafkaEventsTopic, cfg.KafkaConsumerStart,
+	)
 	eventConsumer.SetRewrite(cfg.KafkaAddressRewrite)
 	eventConsumer.SetTLS(kafkaTLS(cfg))
 	eventConsumer.SetMaxMessageBytes(cfg.KafkaMaxMessageBytes)
@@ -210,6 +213,13 @@ func main() {
 	}
 }
 
+// closer — минимальное множество методов *kafka.Producer,
+// нужное graceful-остановке; подмена типа ради юнит-тестов
+// без живого брокера (семантика не меняется).
+type closer interface {
+	Close() error
+}
+
 // awaitShutdown ждёт сигнал остановки/перезапуска и выполняет
 // graceful-остановку (AUD-41). Возвращает true, если запрошен
 // перезапуск (после вызова можно делать re-exec).
@@ -220,7 +230,7 @@ func awaitShutdown(
 	stop func(),
 	httpServer *http.Server,
 	consumerDone <-chan error,
-	producer *kafka.Producer,
+	producer closer,
 	log *slog.Logger,
 ) bool {
 	restartRequested := false
@@ -249,7 +259,7 @@ func awaitShutdown(
 func gracefulStop(
 	httpServer *http.Server,
 	consumerDone <-chan error,
-	producer *kafka.Producer,
+	producer closer,
 	log *slog.Logger,
 ) {
 	var stopOnce sync.Once

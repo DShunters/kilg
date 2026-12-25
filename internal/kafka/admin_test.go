@@ -46,7 +46,7 @@ func TestClusterInfoUnreachable(t *testing.T) {
 func TestClusterInfoBadTLS(t *testing.T) {
 	_, err := ClusterInfo(
 		[]string{"127.0.0.1:1"},
-		TLSConfig{Enabled: true, CAFile: "/nonexistent/ca.pem"},
+		TLSConfig{Enabled: true, CAFile: badCAFile},
 		300*time.Millisecond,
 	)
 	if err == nil {

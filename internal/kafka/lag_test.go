@@ -15,6 +15,7 @@ type fakeLagClient struct {
 	partitions map[string][]int32
 	offsets    map[string]int64
 	err        error
+	offsetErr  error
 }
 
 func (f *fakeLagClient) Partitions(topic string) ([]int32, error) {
@@ -32,6 +33,10 @@ func (f *fakeLagClient) GetOffset(
 ) (int64, error) {
 	if f.err != nil {
 		return 0, f.err
+	}
+
+	if f.offsetErr != nil {
+		return 0, f.offsetErr
 	}
 
 	return f.offsets[topic], nil
@@ -55,7 +60,7 @@ func newTestLagExporter(
 ) (*LagExporter, *prometheus.GaugeVec) {
 	gauge := prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{Name: "test_lag"},
-		[]string{"topic", "partition"},
+		[]string{labelTopic, labelPartition},
 	)
 
 	return &LagExporter{
@@ -145,7 +150,7 @@ func TestLagExporterScrapeOnce(t *testing.T) {
 		key := ""
 
 		for _, lp := range m.GetLabel() {
-			if lp.GetName() == "partition" {
+			if lp.GetName() == labelPartition {
 				key = lp.GetValue()
 			}
 		}
