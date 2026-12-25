@@ -2,12 +2,6 @@
 Makefile_bk
 goprint.sh
 
-# Generated swagger (make docs)
-/docs
-/docs/docs.go
-/docs/swagger.json
-/docs/swagger.yaml
-
 # Local Go build cache
 /.gocache/
 

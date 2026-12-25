@@ -7,7 +7,7 @@ Kafka Interference LLM Gateway - Kafka-backed gateway for routing chat completio
 ## 🛠 ️ Инструменты и Сборка (Build & Toos)
 
 * **Зависимости ПО:** `apt install make #or yum install make`
-* **Зависимости GO:** `See https://go.dev/doc/install && go version >= 1.24`
+* **Зависимости GO:** `See https://go.dev/doc/install && go version >= 1.26 (toolchain auto-download)`
 * **Установка:** `git clone https://github.com/bazarassa/kilg.git && cd kilg && make install`
 * **Установить все сразу:** `make install`
 * **Поставить зависимости(swag and moq):** `make .install-deps`

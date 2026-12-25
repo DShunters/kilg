@@ -356,5 +356,5 @@ clean:
 	rm -f $(BIN_PATH_GATEWAY_HOST) $(BIN_PATH_WORKER_HOST)
 	rm -f $(BIN_PATH_VIDEOASK_HOST)
 	rm -f coverage.out coverage.html
-	rm -f docs/swagger.json docs/swagger.yaml
+	# docs/swagger.* и docs/docs.go трекаются: не удалять в clean.
 

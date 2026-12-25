@@ -1,0 +1,916 @@
+definitions:
+  protocol.APIErrorResponse:
+    properties:
+      error:
+        $ref: '#/definitions/protocol.ErrorBody'
+    type: object
+  protocol.APIErrorType:
+    enum:
+    - invalid_request_error
+    - authentication_error
+    - permission_error
+    - not_found_error
+    - rate_limit_error
+    - server_error
+    - api_error
+    type: string
+    x-enum-varnames:
+    - ErrTypeInvalidRequest
+    - ErrTypeAuthentication
+    - ErrTypePermission
+    - ErrTypeNotFound
+    - ErrTypeRateLimit
+    - ErrTypeServerError
+    - ErrTypeUpstream
+  protocol.AudioOptions:
+    properties:
+      format:
+        $ref: '#/definitions/protocol.AudioResponseFormat'
+      voice:
+        type: string
+    type: object
+  protocol.AudioResponseFormat:
+    properties:
+      format:
+        type: string
+    type: object
+  protocol.ChatMessage:
+    properties:
+      content: {}
+      name:
+        type: string
+      reasoning_content:
+        type: string
+      refusal:
+        description: Refusal — отказ модели при response_format (OpenAI).
+        type: string
+      role:
+        type: string
+      tool_call_id:
+        description: |-
+          ToolCallID обязателен для tool-сообщений (результат
+          выполнения тулзы хarness'ом) — AUD-38.
+        type: string
+      tool_calls:
+        items:
+          $ref: '#/definitions/protocol.ToolCall'
+        type: array
+    type: object
+  protocol.ChatRequest:
+    properties:
+      audio:
+        $ref: '#/definitions/protocol.AudioOptions'
+      frequency_penalty:
+        type: number
+      logit_bias:
+        additionalProperties:
+          format: float64
+          type: number
+        type: object
+      max_completion_tokens:
+        type: integer
+      max_tokens:
+        type: integer
+      messages:
+        items:
+          $ref: '#/definitions/protocol.ChatMessage'
+        type: array
+      metadata:
+        additionalProperties:
+          type: string
+        type: object
+      modalities:
+        items:
+          type: string
+        type: array
+      model:
+        type: string
+      "n":
+        description: |-
+          AUD-38: поля OpenAI Chat Completions, ранее шедшие только
+          passthrough-ом через Extra. Типизация даёт валидацию и
+          KILG-обработку; passthrough в провайдера не изменён
+          (providers.ChatRequest.Extra — исходный JSON).
+        type: integer
+      parallel_tool_calls:
+        type: boolean
+      presence_penalty:
+        type: number
+      reasoning_effort:
+        type: string
+      response_format: {}
+      seed:
+        type: integer
+      service_tier:
+        type: string
+      stop: {}
+      stream:
+        type: boolean
+      stream_options: {}
+      temperature:
+        type: number
+      tool_choice:
+        description: |-
+          ToolChoice — строка ("none"|"auto"|"required") либо объект
+          {"type":"function","function":{"name":...}}; RawMessage
+          сохраняет точный вид для passthrough.
+      tools:
+        items:
+          $ref: '#/definitions/protocol.ToolDefinition'
+        type: array
+      top_p:
+        type: number
+      user:
+        type: string
+    type: object
+  protocol.ChatResponse:
+    properties:
+      choices:
+        items:
+          $ref: '#/definitions/protocol.Choice'
+        type: array
+      created:
+        type: integer
+      id:
+        type: string
+      model:
+        type: string
+      object:
+        type: string
+      usage:
+        $ref: '#/definitions/protocol.Usage'
+    type: object
+  protocol.Choice:
+    properties:
+      finish_reason:
+        type: string
+      index:
+        type: integer
+      message:
+        $ref: '#/definitions/protocol.ChatMessage'
+    type: object
+  protocol.CompletionTokensDetails:
+    properties:
+      reasoning_tokens:
+        type: integer
+    type: object
+  protocol.EmbeddingData:
+    properties:
+      embedding: {}
+      index:
+        type: integer
+      object:
+        type: string
+    type: object
+  protocol.EmbeddingsRequest:
+    properties:
+      dimensions:
+        description: Dimensions — размерность выходных векторов (Matryoshka).
+        type: integer
+      encoding_format:
+        description: EncodingFormat — "float" (дефолт), "float32" или "base64".
+        type: string
+      input:
+        description: |-
+          Input — строка ИЛИ массив строк (OpenAI допускает оба
+          варианта; также массив токенов — не поддерживается).
+      model:
+        type: string
+      user:
+        description: User — идентификатор конечного пользователя (passthrough).
+        type: string
+    type: object
+  protocol.EmbeddingsResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/protocol.EmbeddingData'
+        type: array
+      model:
+        type: string
+      object:
+        type: string
+      usage:
+        $ref: '#/definitions/protocol.EmbeddingsUsage'
+    type: object
+  protocol.EmbeddingsUsage:
+    properties:
+      prompt_tokens:
+        type: integer
+      total_tokens:
+        type: integer
+    type: object
+  protocol.ErrorBody:
+    properties:
+      code:
+        description: Code — строковый код ошибки (опционально).
+        type: string
+      message:
+        type: string
+      param:
+        description: Param — имя поля запроса, вызвавшего ошибку (опционально).
+        type: string
+      type:
+        $ref: '#/definitions/protocol.APIErrorType'
+    type: object
+  protocol.JobAccepted:
+    properties:
+      id:
+        type: string
+      object:
+        type: string
+      status:
+        type: string
+    type: object
+  protocol.JobInfo:
+    properties:
+      completed_at:
+        description: |-
+          CompletedAt — время терминального перехода (completed/
+          failed/cancelled); пусто для queued/running.
+        type: string
+      content:
+        description: 'Итоговый результат (async mode): заполняется после completed.'
+        type: string
+      created_at:
+        type: string
+      error:
+        type: string
+      finish_reason:
+        type: string
+      id:
+        type: string
+      model:
+        type: string
+      object:
+        type: string
+      provider:
+        type: string
+      reasoning:
+        type: string
+      reasoning_available:
+        type: boolean
+      sequence:
+        type: integer
+      status:
+        type: string
+      tool_calls:
+        items:
+          $ref: '#/definitions/protocol.ToolCall'
+        type: array
+      updated_at:
+        type: string
+      usage: {}
+    type: object
+  protocol.ModelCapabilities:
+    properties:
+      audio:
+        type: boolean
+      chat_completions:
+        type: boolean
+      developer_role:
+        type: boolean
+      embeddings:
+        type: boolean
+      json_mode:
+        type: boolean
+      json_schema:
+        type: boolean
+      parallel_tool_calls:
+        type: boolean
+      reasoning:
+        type: boolean
+      streaming:
+        type: boolean
+      tool_calling:
+        type: boolean
+      usage_in_streaming:
+        type: boolean
+      video:
+        type: boolean
+      vision:
+        type: boolean
+    type: object
+  protocol.ModelInfo:
+    properties:
+      capabilities:
+        allOf:
+        - $ref: '#/definitions/protocol.ModelCapabilities'
+        description: |-
+          Capabilities — additive (AUD-38); nil, если провайдер
+          не известен (нет выдуманных данных).
+      context_length:
+        type: integer
+      created:
+        type: integer
+      id:
+        type: string
+      object:
+        type: string
+      owned_by:
+        type: string
+      provider:
+        description: |-
+          Provider and context window size (AUD-37 UI).
+          Additive fields: older clients ignore them (BC).
+        type: string
+    type: object
+  protocol.ModelsList:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/protocol.ModelInfo'
+        type: array
+      object:
+        type: string
+    type: object
+  protocol.ResponseContentPart:
+    properties:
+      text:
+        type: string
+      type:
+        description: '"output_text"'
+        type: string
+    type: object
+  protocol.ResponseOutputItem:
+    properties:
+      arguments:
+        type: string
+      call_id:
+        type: string
+      content:
+        items:
+          $ref: '#/definitions/protocol.ResponseContentPart'
+        type: array
+      id:
+        type: string
+      name:
+        type: string
+      role:
+        type: string
+      status:
+        description: '"completed"'
+        type: string
+      type:
+        description: '"message"|"function_call"'
+        type: string
+    type: object
+  protocol.ResponsesRequest:
+    properties:
+      input:
+        description: |-
+          Input — строка ИЛИ массив items (message/function_call/
+          function_call_output).
+      instructions:
+        description: |-
+          Instructions — системная инструкция (аналог system-
+          сообщения; добавляется первым сообщением при конвертации).
+        type: string
+      max_output_tokens:
+        description: |-
+          MaxOutputTokens — лимит выходных токенов (аналог
+          max_completion_tokens в chat-форме).
+        type: integer
+      metadata:
+        additionalProperties:
+          type: string
+        type: object
+      model:
+        type: string
+      parallel_tool_calls:
+        type: boolean
+      reasoning_effort:
+        type: string
+      service_tier:
+        type: string
+      stream:
+        type: boolean
+      temperature:
+        type: number
+      tool_choice: {}
+      tools:
+        items:
+          $ref: '#/definitions/protocol.ToolDefinition'
+        type: array
+      top_p:
+        type: number
+      user:
+        type: string
+    type: object
+  protocol.ResponsesResponse:
+    properties:
+      created_at:
+        type: integer
+      error:
+        $ref: '#/definitions/protocol.ErrorBody'
+      id:
+        type: string
+      incomplete_details:
+        type: string
+      model:
+        type: string
+      object:
+        description: '"response"'
+        type: string
+      output:
+        items:
+          $ref: '#/definitions/protocol.ResponseOutputItem'
+        type: array
+      status:
+        description: completed|failed
+        type: string
+      usage:
+        $ref: '#/definitions/protocol.ResponsesUsage'
+    type: object
+  protocol.ResponsesUsage:
+    properties:
+      input_tokens:
+        type: integer
+      output_tokens:
+        type: integer
+      total_tokens:
+        type: integer
+    type: object
+  protocol.ToolCall:
+    properties:
+      function:
+        $ref: '#/definitions/protocol.ToolFunction'
+      id:
+        type: string
+      index:
+        type: integer
+      type:
+        type: string
+    type: object
+  protocol.ToolDefinition:
+    properties:
+      function:
+        $ref: '#/definitions/protocol.ToolDefinitionFunction'
+      type:
+        type: string
+    type: object
+  protocol.ToolDefinitionFunction:
+    properties:
+      description:
+        type: string
+      name:
+        type: string
+      parameters: {}
+      strict:
+        type: boolean
+    type: object
+  protocol.ToolFunction:
+    properties:
+      arguments:
+        type: string
+      name:
+        type: string
+    type: object
+  protocol.Usage:
+    properties:
+      completion_tokens:
+        type: integer
+      completion_tokens_details:
+        allOf:
+        - $ref: '#/definitions/protocol.CompletionTokensDetails'
+        description: CompletionTokensDetails — формат OpenAI/vLLM (AUD-34).
+      prompt_tokens:
+        type: integer
+      reasoning_tokens:
+        description: |-
+          ReasoningTokens — опционально, AUD-34: часть
+          провайдеров репортит reasoning-токены плоским полем
+          (llama.cpp пока не репортит — см. CompletionTokensDetails).
+        type: integer
+      total_tokens:
+        type: integer
+    type: object
+host: REDACTED:8080
+info:
+  contact:
+    email: support@example.com
+    name: API Support
+  description: OpenAI-compatible LLM Gateway with Kafka-backed durable execution
+  license:
+    name: Apache 2.0
+    url: http://www.apache.org/licenses/LICENSE-2.0.html
+  termsOfService: http://swagger.io/terms/
+  title: LLM Gateway API
+  version: "1.0"
+paths:
+  /health:
+    get:
+      description: Returns service health status
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Health check
+      tags:
+      - system
+      - killg
+  /metrics:
+    get:
+      description: |-
+        Метрики gateway (llm_requests_total и др.) и метрики провайдеров
+        (llamacpp:*, nvidia_gpu_* с меткой provider — AUD-34).
+        Endpoint: корневой путь /metrics (BasePath /v1 не применяется).
+        При заданных API_KEYS требуется Bearer-токен клиента (AUD-35); /health и /ready открыты.
+      produces:
+      - text/plain
+      responses:
+        "200":
+          description: Prometheus exposition format
+          schema:
+            type: string
+      security:
+      - BearerAuth: []
+      summary: Prometheus metrics
+      tags:
+      - system
+      - killg
+  /ready:
+    get:
+      description: Returns service readiness status
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Readiness check
+      tags:
+      - system
+      - killg
+  /v1/chat/completions:
+    post:
+      consumes:
+      - application/json
+      description: Creates a chat completion. Supports streaming, async mode, and
+        idempotency.
+      parameters:
+      - description: Chat completion request
+        in: body
+        name: Request
+        required: true
+        schema:
+          $ref: '#/definitions/protocol.ChatRequest'
+      - description: Set to 'respond-async' for async job mode
+        in: header
+        name: Prefer
+        type: string
+      - description: Idempotency key to prevent duplicate requests
+        in: header
+        name: Idempotency-Key
+        type: string
+      produces:
+      - application/json
+      - text/event-stream
+      responses:
+        "200":
+          description: Synchronous completion
+          schema:
+            $ref: '#/definitions/protocol.ChatResponse'
+        "202":
+          description: Async job accepted
+          schema:
+            $ref: '#/definitions/protocol.JobAccepted'
+        "400":
+          description: Bad request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "503":
+          description: Service unavailable
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Create chat completion
+      tags:
+      - chat
+      - standard
+  /v1/chat/completions/{id}:
+    delete:
+      description: Cancels a running or queued chat completion
+      parameters:
+      - description: Completion ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Cancel completion
+      tags:
+      - chat
+      - killg
+    get:
+      description: Retrieves a chat completion job by ID (alias for GET /v1/jobs/{id})
+      parameters:
+      - description: Completion ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/protocol.JobInfo'
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get completion by ID
+      tags:
+      - chat
+      - killg
+  /v1/chat/completions/{id}/messages:
+    get:
+      description: Streams all events/messages for a completion (alias for GET /v1/jobs/{id}/events)
+      parameters:
+      - description: Completion ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Resume from this event ID
+        in: header
+        name: Last-Event-ID
+        type: string
+      produces:
+      - text/event-stream
+      responses:
+        "200":
+          description: SSE stream
+          schema:
+            type: string
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get completion messages
+      tags:
+      - chat
+      - killg
+  /v1/embeddings:
+    post:
+      consumes:
+      - application/json
+      description: Creates embeddings for the given input using the
+      parameters:
+      - description: Embeddings request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/protocol.EmbeddingsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/protocol.EmbeddingsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/protocol.APIErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/protocol.APIErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create embeddings
+      tags:
+      - embeddings
+      - standard
+  /v1/jobs:
+    get:
+      description: Lists all chat completion jobs
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List jobs
+      tags:
+      - jobs
+      - killg
+  /v1/jobs/{id}:
+    delete:
+      description: Cancels a queued or running job
+      parameters:
+      - description: Job ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Cancel job
+      tags:
+      - jobs
+      - killg
+    get:
+      description: Retrieves job status and metadata
+      parameters:
+      - description: Job ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/protocol.JobInfo'
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get job by ID
+      tags:
+      - jobs
+      - killg
+  /v1/jobs/{id}/events:
+    get:
+      description: Streams all events for a job (supports resume via Last-Event-ID)
+      parameters:
+      - description: Job ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Resume from this event ID
+        in: header
+        name: Last-Event-ID
+        type: string
+      produces:
+      - text/event-stream
+      responses:
+        "200":
+          description: SSE stream
+          schema:
+            type: string
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Stream job events
+      tags:
+      - jobs
+      - killg
+  /v1/models:
+    get:
+      description: Lists all available models across providers
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/protocol.ModelsList'
+      security:
+      - BearerAuth: []
+      summary: List models
+      tags:
+      - models
+      - standard
+  /v1/models/{id}:
+    get:
+      description: Retrieves information about a specific model
+      parameters:
+      - description: Model ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/protocol.ModelInfo'
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get model by ID
+      tags:
+      - models
+      - standard
+  /v1/responses:
+    post:
+      consumes:
+      - application/json
+      description: 'OpenAI Responses API adapter. Separate protocol:'
+      parameters:
+      - description: Responses request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/protocol.ResponsesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/protocol.ResponsesResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/protocol.APIErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/protocol.APIErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create a response
+      tags:
+      - responses
+      - standard
+securityDefinitions:
+  BearerAuth:
+    description: Type "Bearer" followed by a space and your API key.
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"
