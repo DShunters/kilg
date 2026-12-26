@@ -16,14 +16,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/config"
-	"github.com/kafka-llm-gateway/gateway/internal/jobs"
-	"github.com/kafka-llm-gateway/gateway/internal/kafka"
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
-	"github.com/kafka-llm-gateway/gateway/internal/providers"
-	"github.com/kafka-llm-gateway/gateway/internal/providers/embedding"
-	"github.com/kafka-llm-gateway/gateway/internal/providers/ollama"
-	"github.com/kafka-llm-gateway/gateway/internal/router"
+	"github.com/DShunters/kilg/internal/config"
+	"github.com/DShunters/kilg/internal/jobs"
+	"github.com/DShunters/kilg/internal/kafka"
+	"github.com/DShunters/kilg/internal/protocol"
+	"github.com/DShunters/kilg/internal/providers"
+	"github.com/DShunters/kilg/internal/providers/embedding"
+	"github.com/DShunters/kilg/internal/providers/ollama"
+	"github.com/DShunters/kilg/internal/router"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 

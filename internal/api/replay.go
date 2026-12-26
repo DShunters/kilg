@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
-	"github.com/kafka-llm-gateway/gateway/internal/streaming"
+	"github.com/DShunters/kilg/internal/protocol"
+	"github.com/DShunters/kilg/internal/streaming"
 )
 
 // replayFrom reads events with sequence > afterSeq and writes them.

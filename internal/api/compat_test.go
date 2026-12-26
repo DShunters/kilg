@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
-	"github.com/kafka-llm-gateway/gateway/internal/providers"
+	"github.com/DShunters/kilg/internal/protocol"
+	"github.com/DShunters/kilg/internal/providers"
 )
 
 // AUD-38 Phase 4: публичный контракт ошибок и валидации

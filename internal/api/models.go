@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
-	"github.com/kafka-llm-gateway/gateway/internal/providers"
+	"github.com/DShunters/kilg/internal/protocol"
+	"github.com/DShunters/kilg/internal/providers"
 )
 
 // providerCapabilities возвращает additive-блок capabilities

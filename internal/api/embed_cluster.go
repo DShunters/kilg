@@ -6,8 +6,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
-	"github.com/kafka-llm-gateway/gateway/internal/providers/embedding"
+	"github.com/DShunters/kilg/internal/protocol"
+	"github.com/DShunters/kilg/internal/providers/embedding"
 )
 
 // SetEmbeddingCluster — горячая подмена HA-кластера

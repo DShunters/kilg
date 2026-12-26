@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/jobs"
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
-	"github.com/kafka-llm-gateway/gateway/internal/streaming"
+	"github.com/DShunters/kilg/internal/jobs"
+	"github.com/DShunters/kilg/internal/protocol"
+	"github.com/DShunters/kilg/internal/streaming"
 )
 
 // jobInfo converts a job to its API representation.

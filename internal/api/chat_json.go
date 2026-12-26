@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/jobs"
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
-	"github.com/kafka-llm-gateway/gateway/internal/providers"
-	"github.com/kafka-llm-gateway/gateway/internal/router"
+	"github.com/DShunters/kilg/internal/jobs"
+	"github.com/DShunters/kilg/internal/protocol"
+	"github.com/DShunters/kilg/internal/providers"
+	"github.com/DShunters/kilg/internal/router"
 )
 
 // JSON-поля provider-ответов (OpenAI-compatible format).

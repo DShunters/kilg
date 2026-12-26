@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/jobs"
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
-	"github.com/kafka-llm-gateway/gateway/internal/providers"
-	"github.com/kafka-llm-gateway/gateway/internal/router"
-	"github.com/kafka-llm-gateway/gateway/internal/streaming"
+	"github.com/DShunters/kilg/internal/jobs"
+	"github.com/DShunters/kilg/internal/protocol"
+	"github.com/DShunters/kilg/internal/providers"
+	"github.com/DShunters/kilg/internal/router"
+	"github.com/DShunters/kilg/internal/streaming"
 )
 
 // AUD-38 Phase 7: OpenAI Responses API (POST /v1/responses).

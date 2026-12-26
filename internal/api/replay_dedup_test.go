@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kafka-llm-gateway/gateway/internal/kafka"
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
+	"github.com/DShunters/kilg/internal/kafka"
+	"github.com/DShunters/kilg/internal/protocol"
 )
 
 // TestReplayFromDeduplicatesDuplicateEvents — AUD-43: повторная

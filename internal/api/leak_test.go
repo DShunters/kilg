@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/providers"
+	"github.com/DShunters/kilg/internal/providers"
 )
 
 // leakProvider — минимальный стриминг-провайдер для нагрузки.

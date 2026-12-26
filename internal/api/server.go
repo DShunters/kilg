@@ -13,15 +13,15 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/config"
-	"github.com/kafka-llm-gateway/gateway/internal/jobs"
-	"github.com/kafka-llm-gateway/gateway/internal/kafka"
-	"github.com/kafka-llm-gateway/gateway/internal/observability"
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
-	"github.com/kafka-llm-gateway/gateway/internal/providers"
-	"github.com/kafka-llm-gateway/gateway/internal/providers/embedding"
-	"github.com/kafka-llm-gateway/gateway/internal/router"
-	"github.com/kafka-llm-gateway/gateway/internal/streaming"
+	"github.com/DShunters/kilg/internal/config"
+	"github.com/DShunters/kilg/internal/jobs"
+	"github.com/DShunters/kilg/internal/kafka"
+	"github.com/DShunters/kilg/internal/observability"
+	"github.com/DShunters/kilg/internal/protocol"
+	"github.com/DShunters/kilg/internal/providers"
+	"github.com/DShunters/kilg/internal/providers/embedding"
+	"github.com/DShunters/kilg/internal/router"
+	"github.com/DShunters/kilg/internal/streaming"
 )
 
 // Server is the HTTP gateway.

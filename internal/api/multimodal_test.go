@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kafka-llm-gateway/gateway/internal/providers"
+	"github.com/DShunters/kilg/internal/providers"
 )
 
 // SSE-чанки фейк-провайдера (контент-round).
