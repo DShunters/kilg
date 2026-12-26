@@ -18,7 +18,7 @@ go test ./internal/api -v -run '^TestSplitCommaHelper$'
     --- PASS: TestSplitCommaHelper/empty_input (0.00s)
     --- PASS: TestSplitCommaHelper/only_commas (0.00s)
 PASS
-ok  	github.com/kafka-llm-gateway/gateway/internal/api	1.131s
+ok  	github.com/DShunters/kilg/internal/api	1.131s
 ```
 
 

@@ -174,8 +174,18 @@ definitions:
         description: |-
           Input — строка ИЛИ массив строк (OpenAI допускает оба
           варианта; также массив токенов — не поддерживается).
+      keep_alive:
+        description: |-
+          KeepAlive — расширение Ollama: время жизни модели
+          в памяти (additive, BC).
+        type: string
       model:
         type: string
+      truncate:
+        description: |-
+          Truncate — расширение Ollama: обрезать input сверх
+          контекста модели (additive, BC).
+        type: boolean
       user:
         description: User — идентификатор конечного пользователя (passthrough).
         type: string

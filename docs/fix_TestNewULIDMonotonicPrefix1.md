@@ -15,7 +15,7 @@ go test ./internal/api -v -run '^TestNewULIDMonotonicPrefix$'
 === CONT  TestNewULIDMonotonicPrefix
 --- PASS: TestNewULIDMonotonicPrefix (0.00s)
 PASS
-ok  	github.com/kafka-llm-gateway/gateway/internal/api	0.616s
+ok  	github.com/DShunters/kilg/internal/api	0.616s
 ```
 
 Ниже вариант без внешних зависимостей.

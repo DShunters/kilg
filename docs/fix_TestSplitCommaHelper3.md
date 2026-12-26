@@ -48,7 +48,7 @@ type Server struct {
 И добавь импорт:
 
 ```go
-"github.com/kafka-llm-gateway/gateway/internal/config"
+"github.com/DShunters/kilg/internal/config"
 ```
 
 Важно: `config` нужен в файле, где объявлен `Server`, а не в `chat.go`. Если `chat.go` не использует `config.Config` напрямую, импорт из него нужно удалить.
@@ -109,7 +109,7 @@ func NewServer(
 В `internal/api/chat.go` удали:
 
 ```go
-"github.com/kafka-llm-gateway/gateway/internal/config"
+"github.com/DShunters/kilg/internal/config"
 ```
 
 В `chat.go` оставь только реально используемые импорты:
@@ -122,11 +122,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/jobs"
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
-	"github.com/kafka-llm-gateway/gateway/internal/providers"
-	"github.com/kafka-llm-gateway/gateway/internal/router"
-	"github.com/kafka-llm-gateway/gateway/internal/streaming"
+	"github.com/DShunters/kilg/internal/jobs"
+	"github.com/DShunters/kilg/internal/protocol"
+	"github.com/DShunters/kilg/internal/providers"
+	"github.com/DShunters/kilg/internal/router"
+	"github.com/DShunters/kilg/internal/streaming"
 )
 ```
 
@@ -206,7 +206,7 @@ func Load() Config {
 ```go
 import (
 	// ...
-	"github.com/kafka-llm-gateway/gateway/internal/config"
+	"github.com/DShunters/kilg/internal/config"
 )
 ```
 

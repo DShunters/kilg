@@ -53,20 +53,19 @@ DELETE /v1/chat/completions/{id}
 GET    /v1/chat/completions/{id}/messages
 ```
 
+
 ## VISION
 
 
-### Мультимодальные запросы: изображения и видео (Пока до 50 mb порог)
-
-
-```
-./bin/videoask-kilg-darwin-amd64 -key mp123 -model heavy  -max-tokens 4000  -video ~/Downloads/tiger.mp4 -prompt "Опиши видео"
-```
+### Мультимодальные запросы: изображения и видео (Пока до ~60-80 mb порог)
 
 ```
-./bin/videoask-kilg-darwin-amd64 -key mp123 -model litellm  -max-tokens 4000  -video ~/Downloads/tiger.mp4 -prompt "Опиши видео"
+./bin/videoask-kilg-darwin-amd64 -key mp123 -model heavy  -max-tokens 4000  -video ~/Downloads/sity.mp4 -prompt "Опиши видео"
 ```
 
+```
+./bin/videoask-kilg-darwin-amd64 -key mp123 -model litellm  -max-tokens 4000  -video ~/Downloads/sity.mp4 -prompt "Опиши видео"
+```
 
 `POST /v1/chat/completions` принимает OpenAI-совместимые
 content-части `image_url` (картинки) и `video_url` (видео) с
@@ -95,8 +94,6 @@ WebM (EBML `Info/Duration`). Формат части — канонически�
 {"type":"video_url","video_url":{"url":"data:video/mp4;base64,...."}}
 ```
 
-### VIDEOASK
-
 ### CLI для видео-запросов: cmd/videoask
 
 Если провайдер вернул пустой `content` и заполнил только
@@ -106,16 +103,17 @@ WebM (EBML `Info/Duration`). Формат части — канонически�
 Основной инструмент video-запросов — Go-клиент `cmd/videoask`
 (AUD-33): тело запроса собирается в памяти и отправляется одним
 http.Request, поэтому размер видео не ограничен лимитом
-аргументов shell («argument list too long»); поддержан стриминг
+аргументов shell («argument list too long»); поддерживается стриминг
 SSE-чанков на лету.
 
-Важно видео не получится просто предедать с помощью curl - по этому требуется специальтный конвертор(можно мользоваться как скриптами так и утилиту на GO)
-Еe  сборка:
+Важно! Видео не получилось просто предедать с помощью curl - по этому нужен специальтный конвертор(можно можно использовать аналогичные скрипты Python/BASH или утилиту на GO)
+
+Еe сборка:
 ```bash
 go build -o bin/videoask ./cmd/videoask
 
 # разовый запуск (без сборки)
-go run ./cmd/videoask -video ~/Downloads/tiger.mp4 \
+go run ./cmd/videoask -video ~/Downloads/DShunters.mp4 \
   -model litellm -max-tokens 8000
 
 # стриминг: content-дельты печатаются на лету в stdout,
@@ -163,7 +161,7 @@ go run ./cmd/videoask -video clip.mp4 -model litellm \
 
 ### IMAGEASK
 
-C помошью сервиса можно также можно cделать описание изображения и получить такой же ответ,  как от обычной image-to-text LLM. 
+C помошью сервиса можно также попросить сделать описание изображения и получить такой же ответ,  как от обычной image-to-text LLM. 
 Пример: картинка (аналогично, часть `image_url`):
 
 ```bash
@@ -188,8 +186,59 @@ curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
 - direct-модель LiteLLM должна поддерживать видео (модель
   gemma-4-E4B только картинки; для коротких видео нужна видео-совместимая модель, 
   например Inkling); heavy (Qwen3.8-27B) поддерживает и фото, и видео;
-- ollama-путь multimodal-контент пока сериализует в строку
-  prompt (задача AUD-30).
+- ollama-путь multimodal-контент пока сериализует в строку prompt (AUD-33).
+
+
+## EMBEDDING
+
+Пример отправки запроса эмбединга nomic-embed-text:latest
+
+```
+curl -H "Content-Type: application/json" -H "Authorization: Bearer mp123"  --fail-with-body \
+  --max-time 900 \
+  http://127.0.0.1:18080/v1/embeddings \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "nomic-embed-text:latest",
+    "input": [
+      "Первый тестовый документ.",
+      "Второй тестовый документ."
+    ],
+    "truncate": false,
+    "keep_alive": "30m"
+  }'
+```
+
+Пример отправки запроса эмбединга к bge-m3:latest
+   
+```
+curl -H "Content-Type: application/json" -H "Authorization: Bearer mp123"  --fail-with-body \
+  --max-time 900 \
+  http://127.0.0.1:18080/v1/embeddings \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "bge-m3:latest",
+    "input": [
+      "Первый тестовый документ.",
+      "Второй тестовый документ."
+    ],
+    "truncate": false, 
+    "keep_alive": "30m"
+  }'
+```
+Провайдеры одной модели объединяются в HA-кластер: reliability — failover, parallel — шардинг input, quality — строгий primary. Пусто = legacy (только ollama). Режимы эмбадинга: 
+```
+reliability с failover-цепочкой дает отказоустойчивость (нужно несколько однотипных провайдеров); 
+parallel — шардинг input по совместимым провайдерам позволяет ускорить обработку; 
+quality — строгий одиночный primary провайдер, подойдет в случае когда  качество важнее скорости и ошибки не критичны.
+```
+Настроить провайдеров эмбединга и изменить режим работы можно, через переменные окружения, так и веб-интерфейс.
+
+
+## METRICS
+
+
+Можно подключать, как классических Openai провайдеров LLM вроде lama.ccp, так и любой кастомный экспортер GPU. 
 
 
 ### Observability: метрики (AUD-34)
@@ -324,6 +373,10 @@ PROVIDER_METRICS_TARGETS="heavy|https://deep.llm.net:9400/metrics;heavy|https://
 | жив ли скрапер | `provider_metrics_up{provider=...}` |
 
 
+
+## WEB
+
+
 ## Административный UI (AUD-37)
 
 Встроенный SPA («River Vision») на `/` gateway-порта — один
@@ -338,7 +391,9 @@ Events (SSE-поток задач), Settings.
 ставятся через **pnpm**:
 
 ```bash
+apt install pnpm -y        # установка pnpm (Linux)
 brew install pnpm -y        # установка pnpm (macOS)
+
 make frontend               # pnpm install + tsc -> internal/ui/static
 make test-frontend          # vitest (41 тест)
 ```
@@ -374,6 +429,7 @@ UI-сессия также авторизует `GET /metrics` и worker-мет�
 
 
 ## Gateway
+
 
 Это основной компонент системы - входная точка.
 Текущий Gateway уже делает:
@@ -685,8 +741,35 @@ curl -N -sS http://localhost:18080/v1/chat/completions \
                             Client
 ```
 
+В итоге ожидается, что даже запросы, которые были зарегистрированы, но ушли в статус  failed - не пропадут, если клиент передаст в запросе Idempotency-Key и данные в Kafka к этому периоду еще не успеют аннигилироваться(по умолчанию этот период равен неделе). 
+```
+curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
+  -H 'Authorization: Bearer mp123' \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: request-123456' \
+  -d '{
+    "model": "heavy",
+    "messages": [
+      {
+        "role": "system",
+        "content": "Ты популяный русский писатель"
+      },
+      {
+        "role": "user",
+        "content": "Расскажи историю про программиста и кота"
+      }
+    ],
+    "temperature": 0.7,
+    "max_tokens": 32000,
+    "stream": false
+  }'
+```
+После обрыва соединения отправляется точно такой же запрос с тем же ключом.
+Если результат уже сформирован, KILG возвращает его из хранилища*, не запуская inference повторно.
+
 
 ### Асинхронный режим
+
 
 Планируется использовать async mode для потенциально долгих запросов с большим значением "max_tokens".
 
@@ -726,4 +809,4 @@ async mode
 
 # MIT Licence
 
-Authored by KILG, 2026
+Authored by DShunters, 2026

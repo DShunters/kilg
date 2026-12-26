@@ -560,7 +560,7 @@ go test ./internal/api -v -run '^TestNewULIDMonotonicPrefix$'
 ```
 DEFAULT_MODEL=litellm go test ./internal/config -run 'TestLoad'
 ```
-ok      github.com/kafka-llm-gateway/gateway/internal/config    (cached)
+ok      github.com/DShunters/kilg/internal/config    (cached)
                   
                   
 #Починить тест после добавления конфига с моделью по умолаанию "model": "heavy"

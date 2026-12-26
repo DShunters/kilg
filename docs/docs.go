@@ -890,8 +890,16 @@ const docTemplate = `{
                 "input": {
                     "description": "Input — строка ИЛИ массив строк (OpenAI допускает оба\nварианта; также массив токенов — не поддерживается)."
                 },
+                "keep_alive": {
+                    "description": "KeepAlive — расширение Ollama: время жизни модели\nв памяти (additive, BC).",
+                    "type": "string"
+                },
                 "model": {
                     "type": "string"
+                },
+                "truncate": {
+                    "description": "Truncate — расширение Ollama: обрезать input сверх\nконтекста модели (additive, BC).",
+                    "type": "boolean"
                 },
                 "user": {
                     "description": "User — идентификатор конечного пользователя (passthrough).",

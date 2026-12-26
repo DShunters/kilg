@@ -470,3 +470,39 @@ internal/
    `internal/kafka/fake_broker_test.go`) эмулируют wire-протокол,
    но не все KError-ветки sarama; интеграционные сценарии с реальным
    брокером (testcontainers) — рекомендация R10 KAFKA_RELIABILITY.md.
+
+# END
+
+Финальный отчёт:
+
+## Проверки (финальный прогон)
+- **`make test`**: 22/22 пакета `ok`, ноль `FAIL`, ноль «no test files» — в обоих деревьях;
+- **Покрытие ≥90% у всех пакетов** (было: 5 пакетов 0%, kafka 38.6%, остальные 70–89%):
+
+| Минимум | Максимум |
+|---|---|
+| cmd/worker 91.1% | docs, restart, observability, heavy, litellm — **100%** |
+| streaming 91.9% | providermetrics 99.5%, ui 98.6%, videoask 98.0% |
+| cmd/* 91–93% | api 96.3%, worker 97.2%, kafka 97.3%, protocol 97.7%, router 97.3%, config 97.0%, jobs 95.3%, embedding 95.3%, ollama 94.8%, providers 93.5% |
+
+  Остаток <100% — доказуемо недостижимые ветки (Go-ошибки sarama, `os.Exit`, `syscall.Exec`, marshal-ошибки на валидных структурах), перечислены в [docs/PROJECT.md §11](docs/PROJECT.md);
+- **race**: `go test -race ./...` — 0 DATA RACE (все новые тесты, включая fake-брокеры и end-to-end main() с SIGINT);
+- **утечки/коннекты**: leak-тест AUD-37 под race зелёный; `Producer.Close`/`lagExp.Close` вызываются в обоих main; consumer-group закрывается внутри `Consume`;
+- **зомби-процессы**: 0 defunct до/после stop/start циклов;
+- **уязвимости**: `govulncheck ./...` — **0** (код + импорты + модули). Для этого: апгрейд x/net→0.64, x/crypto→0.60, x/mod→0.42 (+x/text, x/tools), go directive 1.26.0 и пин `toolchain go1.26.12` (на голом 1.26.0 govulncheck давал 31 stdlib-срабатывание — пин их закрыл);
+- **линтер**: 44 замечания = baseline−1, новых нет; проверки секретов/IP из AGENTS.md — пусто.
+
+## Финальные коммиты (оба дерева чистые)
+- kilg: `ca7e326` fix(api,jobs) AUD-43 дедуп → `122039c` test покрытие ≥90% + fake-брокер → `b60b5fd` chore deps/go 1.26/гигиена репо;
+- go-kilg: `fc43dde` docs → `df4c947` test → `5c54c70` chore (код AUD-43 там уже был в `a04d02f`);
+- стек go-kilg пересобран и перезапущен, `/v1/models` отвечает.
+
+## Узкие проблемные места (зафиксированы в [PROJECT.md §11.3](docs/PROJECT.md))
+1. `make stop` убивает процессы **по имени бинарника** — сносит gateway/worker другого checkout'а (мой stop в kilg снёс твой go-kilg-стек, я вернул); будущее исправление — скоупинг по `$(CURDIR)/bin`;
+2. `docs/` был целиком в `.gitignore` — generated swagger и тест пакета не попадали в репо; игнор снят, артефакты и ранее скрытые `docs/*.md` теперь трекаются;
+3. sarama v1.60.2: второй `asyncProducer.Close` паникует (неидемпотентен) — в коде один Close;
+4. Idempotency-Key только в памяти: рестарт gateway обнуляет карту;
+5. eager RoundRobin rebalance: stop-the-world, ин-флет LLM-запросы прерываются и повторяются с нуля, окно дублей ≤1s (рекомендации R1–R3 в [KAFKA_RELIABILITY.md](docs/KAFKA_RELIABILITY.md));
+6. Kafka не HA: при переходе обязательны `min.insync.replicas=2`, `replication=3`, off `unclean.leader.election`;
+7. go 1.26: разработчики со старым Go получают toolchain auto-download;
+8. fake-брокеры не эмулируют все KError-ветки sarama — интеграционные testcontainers-тесты остаются рекомендацией.
