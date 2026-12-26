@@ -3,7 +3,7 @@ package streaming
 import (
 	"sync"
 
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
+	"github.com/DShunters/kilg/internal/protocol"
 )
 
 // Stream is a live SSE subscriber for one request.

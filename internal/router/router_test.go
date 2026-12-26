@@ -3,7 +3,7 @@ package router
 import (
 	"testing"
 
-	"github.com/kafka-llm-gateway/gateway/internal/config"
+	"github.com/DShunters/kilg/internal/config"
 )
 
 const (

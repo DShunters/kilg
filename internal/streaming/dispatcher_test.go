@@ -3,7 +3,7 @@ package streaming
 import (
 	"testing"
 
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
+	"github.com/DShunters/kilg/internal/protocol"
 )
 
 func TestDispatcherDelivers(t *testing.T) {

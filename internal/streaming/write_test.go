@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
+	"github.com/DShunters/kilg/internal/protocol"
 )
 
 type nopFlusher struct{}

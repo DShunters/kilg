@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
+	"github.com/DShunters/kilg/internal/protocol"
 )
 
 // Job is the tracked state of one generation.

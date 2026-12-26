@@ -10,7 +10,7 @@ package router
 import (
 	"strings"
 
-	"github.com/kafka-llm-gateway/gateway/internal/config"
+	"github.com/DShunters/kilg/internal/config"
 )
 
 // Route is the routing decision for one request.
