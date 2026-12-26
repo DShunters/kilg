@@ -24,7 +24,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/kafka-llm-gateway/gateway/internal/videoask"
+	"github.com/DShunters/kilg/internal/videoask"
 )
 
 func main() {

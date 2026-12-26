@@ -18,15 +18,15 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/kafka-llm-gateway/gateway/internal/api"
-	"github.com/kafka-llm-gateway/gateway/internal/config"
-	"github.com/kafka-llm-gateway/gateway/internal/jobs"
-	"github.com/kafka-llm-gateway/gateway/internal/kafka"
-	"github.com/kafka-llm-gateway/gateway/internal/observability"
-	"github.com/kafka-llm-gateway/gateway/internal/providermetrics"
-	"github.com/kafka-llm-gateway/gateway/internal/router"
-	"github.com/kafka-llm-gateway/gateway/internal/streaming"
-	"github.com/kafka-llm-gateway/gateway/internal/ui"
+	"github.com/DShunters/kilg/internal/api"
+	"github.com/DShunters/kilg/internal/config"
+	"github.com/DShunters/kilg/internal/jobs"
+	"github.com/DShunters/kilg/internal/kafka"
+	"github.com/DShunters/kilg/internal/observability"
+	"github.com/DShunters/kilg/internal/providermetrics"
+	"github.com/DShunters/kilg/internal/router"
+	"github.com/DShunters/kilg/internal/streaming"
+	"github.com/DShunters/kilg/internal/ui"
 )
 
 func testLogger() *slog.Logger {
