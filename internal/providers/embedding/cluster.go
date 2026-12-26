@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/config"
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
+	"github.com/DShunters/kilg/internal/config"
+	"github.com/DShunters/kilg/internal/protocol"
 )
 
 // ErrNoProviderForModel — для модели эмбеддингов не найдено

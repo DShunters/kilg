@@ -14,9 +14,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/config"
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
-	"github.com/kafka-llm-gateway/gateway/internal/providers"
+	"github.com/DShunters/kilg/internal/config"
+	"github.com/DShunters/kilg/internal/protocol"
+	"github.com/DShunters/kilg/internal/providers"
 )
 
 // Client is the heavy LLM provider.

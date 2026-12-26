@@ -21,8 +21,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/config"
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
+	"github.com/DShunters/kilg/internal/config"
+	"github.com/DShunters/kilg/internal/protocol"
 )
 
 // Result — нормализованный ответ embedding-провайдера:

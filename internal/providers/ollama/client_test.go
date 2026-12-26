@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/config"
-	"github.com/kafka-llm-gateway/gateway/internal/providers"
+	"github.com/DShunters/kilg/internal/config"
+	"github.com/DShunters/kilg/internal/providers"
 )
 
 const llamaModel = "llama3.2"

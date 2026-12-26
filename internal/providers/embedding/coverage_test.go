@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/config"
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
-	"github.com/kafka-llm-gateway/gateway/internal/providers/embedding"
+	"github.com/DShunters/kilg/internal/config"
+	"github.com/DShunters/kilg/internal/protocol"
+	"github.com/DShunters/kilg/internal/providers/embedding"
 )
 
 func ollamaSpec(url string) config.EmbeddingProviderSpec {

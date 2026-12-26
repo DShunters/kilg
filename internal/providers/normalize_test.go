@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
+	"github.com/DShunters/kilg/internal/protocol"
 )
 
 // --- Capabilities ---

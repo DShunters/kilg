@@ -5,10 +5,10 @@ package providers_test
 import (
 	"testing"
 
-	"github.com/kafka-llm-gateway/gateway/internal/config"
-	"github.com/kafka-llm-gateway/gateway/internal/providers"
-	"github.com/kafka-llm-gateway/gateway/internal/providers/heavy"
-	"github.com/kafka-llm-gateway/gateway/internal/providers/litellm"
+	"github.com/DShunters/kilg/internal/config"
+	"github.com/DShunters/kilg/internal/providers"
+	"github.com/DShunters/kilg/internal/providers/heavy"
+	"github.com/DShunters/kilg/internal/providers/litellm"
 )
 
 // AUD-38 Phase 9: Capabilities обёрток heavy/litellm

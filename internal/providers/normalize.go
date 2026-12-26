@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
+	"github.com/DShunters/kilg/internal/protocol"
 )
 
 // AUD-38 Phase 3: нормализация запросов/ответов провайдеров.

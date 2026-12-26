@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
+	"github.com/DShunters/kilg/internal/protocol"
 )
 
 // OpenAIConfig configures an OpenAI-compatible provider.

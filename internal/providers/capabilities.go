@@ -5,7 +5,7 @@ package providers
 import (
 	"context"
 
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
+	"github.com/DShunters/kilg/internal/protocol"
 )
 
 // AUD-38 Phase 3: модель возможностей провайдеров.
