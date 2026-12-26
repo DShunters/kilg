@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/providermetrics"
+	"github.com/DShunters/kilg/internal/providermetrics"
 )
 
 // Config holds all configuration for the gateway and worker processes.

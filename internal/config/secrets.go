@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/kafka-llm-gateway/gateway/internal/providermetrics"
+	"github.com/DShunters/kilg/internal/providermetrics"
 )
 
 // AUD-40: маскирование секретов в составных значениях настроек

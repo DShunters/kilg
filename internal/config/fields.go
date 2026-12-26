@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/providermetrics"
+	"github.com/DShunters/kilg/internal/providermetrics"
 )
 
 // FieldType — тип поля настройки (контрол ввода в UI + правило
