@@ -14,15 +14,15 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
-	"github.com/kafka-llm-gateway/gateway/internal/config"
-	"github.com/kafka-llm-gateway/gateway/internal/kafka"
-	"github.com/kafka-llm-gateway/gateway/internal/observability"
-	"github.com/kafka-llm-gateway/gateway/internal/providers/heavy"
-	"github.com/kafka-llm-gateway/gateway/internal/worker"
+	"github.com/DShunters/kilg/internal/config"
+	"github.com/DShunters/kilg/internal/kafka"
+	"github.com/DShunters/kilg/internal/observability"
+	"github.com/DShunters/kilg/internal/providers/heavy"
+	"github.com/DShunters/kilg/internal/worker"
 
 	"sync/atomic"
 
-	"github.com/kafka-llm-gateway/gateway/internal/restart"
+	"github.com/DShunters/kilg/internal/restart"
 )
 
 func main() {

@@ -45,10 +45,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/kafka"
-	"github.com/kafka-llm-gateway/gateway/internal/observability"
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
-	"github.com/kafka-llm-gateway/gateway/internal/providers"
+	"github.com/DShunters/kilg/internal/kafka"
+	"github.com/DShunters/kilg/internal/observability"
+	"github.com/DShunters/kilg/internal/protocol"
+	"github.com/DShunters/kilg/internal/providers"
 )
 
 // StreamProvider is the minimal interface required by this worker.

@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/kafka"
-	"github.com/kafka-llm-gateway/gateway/internal/protocol"
-	"github.com/kafka-llm-gateway/gateway/internal/providers"
+	"github.com/DShunters/kilg/internal/kafka"
+	"github.com/DShunters/kilg/internal/protocol"
+	"github.com/DShunters/kilg/internal/providers"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
