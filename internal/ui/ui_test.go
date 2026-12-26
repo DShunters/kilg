@@ -14,7 +14,7 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/kafka"
+	"github.com/DShunters/kilg/internal/kafka"
 )
 
 // testAdmin — логин тестового сервера (goconst).

@@ -106,7 +106,7 @@ function renderShell(app, session) {
         '<div class="app-shell">' +
             '<aside class="sidebar" id="sidebar">' +
             '<div class="brand"><div class="logo"><svg viewBox="0 0 24 24"><path d="M2 14c2.5-3 5-3 7.5 0s5 3 7.5 0 4-2.5 5-1.5M2 9c2.5-3 5-3 7.5 0s5 3 7.5 0 4-2.5 5-1.5M2 19c2.5-3 5-3 7.5 0s5 3 7.5 0 4-2.5 5-1.5" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/></svg></div>' +
-            '<div class="brand-text"><h1>KILG</h1><small>LLM Gateway</small></div></div>' +
+            '<div class="brand-text"><h1>KILG</h1><small> Inference Gateway </small></div></div>' +
             '<nav class="nav" id="nav"></nav>' +
             '<div class="side-status"><span class="side-status-text">' +
             '<span class="dot" id="statusDot"></span><span id="statusText">…</span></span></div>' +

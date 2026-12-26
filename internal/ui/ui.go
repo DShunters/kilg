@@ -29,7 +29,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/kafka"
+	"github.com/DShunters/kilg/internal/kafka"
 )
 
 const (

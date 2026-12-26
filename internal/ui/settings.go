@@ -25,7 +25,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kafka-llm-gateway/gateway/internal/config"
+	"github.com/DShunters/kilg/internal/config"
 )
 
 // maxSettingsBody — лимит тела PUT /ui/api/settings.
