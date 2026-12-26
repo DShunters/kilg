@@ -1,6 +1,11 @@
+# не хранить в git
+*_test.go
+docs/*.md
+
 .env
 Makefile_bk
 goprint.sh
+godoc.sh
 
 # Local Go build cache
 /.gocache/
