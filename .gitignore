@@ -13,8 +13,6 @@ goprint.sh
 /bin/golangci-lint
 /bin/*-darwin-amd64
 /bin/*-linux-amd64
-# артефакт голой go build в корне каталога репозитория
-/gateway
 
 
 # Coverage
@@ -33,3 +31,49 @@ internal/providers/heavy/client.go_bk
 internal/providers/openai_client.go_bk
 internal/worker/worker.go_bk
 frontend/node_modules/
+
+# TEST
+
+#cmd/gateway/main_test.go
+#internal/api/compat_test.go
+#internal/api/coverage_test.go
+#internal/api/embed_cluster_test.go
+#internal/api/embeddings_compat_test.go
+#internal/api/extra_test.go
+#internal/api/fixtures_test.go
+#internal/api/leak_test.go
+#internal/api/multimodal_test.go
+#internal/api/replay_dedup_test.go
+#internal/api/responses_test.go
+#internal/api/server_test.go
+#internal/jobs/manager_test.go
+#internal/jobs/store_test.go
+#internal/providers/capabilities_wrappers_test.go
+#internal/providers/embedding/cluster_test.go
+#internal/providers/embedding/coverage_test.go
+#internal/providers/embeddings_test.go
+#internal/providers/heavy/client_test.go
+#internal/providers/litellm/client_test.go
+#internal/providers/normalize_test.go
+#internal/providers/ollama/client_test.go
+#internal/providers/ollama/coverage_test.go
+#internal/router/router_test.go
+#internal/streaming/dispatcher_test.go
+#internal/streaming/write_test.go
+#internal/ui/coverage_test.go
+#internal/ui/ui_test.go
+#internal/worker/coverage_test.go
+#internal/worker/worker_test.go
+
+# DOCS
+/docs/RETENTION.md
+#docs/BACKLOG.md
+#docs/PROJECT.md
+#docs/fix_TestNewULIDMonotonicPrefix1.md
+#docs/fix_TestSplitCommaHelper2.md
+#docs/fix_TestSplitCommaHelper3.md
+#docs/kafka4.md
+#docs/kafka5.md
+#docs/ollama6.md
+#docs/swagger.json
+

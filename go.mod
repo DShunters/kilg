@@ -1,4 +1,4 @@
-module github.com/kafka-llm-gateway/gateway
+module github.com/DShunters/kilg
 
 go 1.26.0
 
