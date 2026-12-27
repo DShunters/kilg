@@ -62,8 +62,8 @@
 * [x] Реализовать DLQ (poison messages + exhausted retries).
 * [x] Проверить ordering по `request_id` (key = request_id).
 * [x] Реализовать consumer offset management (auto-commit 1s, commit after processing).
-* [ ] Реализовать обработку ошибки при редоступности кафка на старте и запись понятной ошибки в лог gateway и worker.
-* [ ] Покрыть пакет тестами в обязательном порядке
+* [ ] Реализовать обработку ошибки при недоступности Kafka на старте и запись понятной ошибки в лог gateway и worker.
+* [ ] Покрыть пакет тестами.
 
 ### 4. Event Protocol
 
@@ -135,7 +135,7 @@
 
 * [x] Реализовать LiteLLM provider.
 * [x] Реализовать streaming (raw SSE passthrough).
-* [x] Reализовать non-streaming requests (JSON → SSE-чанки; JSON-ответ клиенту — нет, Критично-2).
+* [x] Реализовать non-streaming requests (JSON → SSE-чанки; JSON-ответ клиенту — нет, Критично-2).
 * [x] Подключить `LITELLM_URL` / `LITELLM_API_KEY` / `LITELLM_MODEL`.
 * [x] Проверить OpenAI compatibility (на уровне запроса/ответа — см. Критично-2).
 
@@ -187,11 +187,11 @@
 * [x] Исключить provider API keys из Kafka payload.
 * [x] Исключить API keys from logs.
 * [x] Исключить API keys from metrics.
-* [ ] Add request size limits (нет `MaxBytesReader` на POST-эндпоинтах).
-* [ ] Add rate limiting.
-* [~] Поддержать secrets through environment (есть; **дефолтный API-ключ зашит в `config.go`** — вынести).
-* [x] Проверить TLS for external provider endpoints (TLS ≥1.2, настраиваемые URL).
-* [ ] Проверить Kafka authentication/TLS (не реализовано).
+* [ ] Добавить ограничения размера запросов (нет `MaxBytesReader` на POST-эндпоинтах).
+* [ ] Добавить rate limiting.
+* [~] Поддержать секреты через environment (есть; **дефолтный API-ключ зашит в `config.go`** — вынести).
+* [x] Проверить TLS для внешних провайдерских эндпоинтов (TLS ≥1.2, настраиваемые URL).
+* [ ] Проверить аутентификацию/TLS Kafka (не реализовано).
 
 ### 16. Integration Tests
 
@@ -232,7 +232,7 @@
    `choices[0].message{role,content}`, `finish_reason`, `usage`.
    Kafka-путь: Gateway дожидается terminal-события и собирает ответ из
    `CompletedPayload` (агрегированные content/reasoning/usage от
-   streaming-Worker'а). Direct-путь: Gateway запускает provider напрямую
+   streaming-Worker). Direct-путь: Gateway запускает provider напрямую
    и агрегирует ответ (объект `chat.completion` или серию чанков).
    Ошибки provider → 502 + JSON Error-схемы. Поведение `stream:true`
    (SSE) не изменено.
@@ -253,7 +253,7 @@
    `cancelled` → `completed`. → Реальный cancel-механизм + state machine.
 5. **Критично-5 (C5): `docs/` в .gitignore — документация не под версионированием.**
    Свежий клон теряет BACKLOG.md, swagger-спеку и всю документацию;
-   `bin/moq` (8.6 МБ) закоммичен. → Починить .gitignore (игнорировать только
+   `bin/moq` (8.6 МБ) хранится в git. → Исправить .gitignore (игнорировать только
    сгенерированный swagger), вынести бинарники из git.
 
 ## 🟠 Высокий приоритет (по анализу)
@@ -347,52 +347,52 @@
 * [ ] KV-cache aware scheduling.
 * [ ] Speculative decoding.
 * [ ] Model fallback.
-* [ ] Automatic retry на альтернативном provider.
+* [ ] Автоматический retry на альтернативном провайдере.
 * [ ] Multi-model ensemble.
 * [ ] Semantic cache.
 * [ ] RAG integration.
 
 ---
 
-## Операционная заметка: устаревшие clone'ы и затенение портов (2026-12-20)
+## Операционная заметка: устаревшие клоны и затенение портов (2026-12-20)
 
-На машине обнаружены два clone'а репозитория:
+На машине обнаружены два клона репозитория:
 
-- `/Users/support/go/kilg` — актуальный (HEAD 58831a5 + незакоммиченные
-  работы аудита/vision/TLS);
-- `/Users/support/go/go-kilg` — устаревший clone (HEAD 402054e —
+- `/Users/support/go/kilg` — актуальный (HEAD 58831a5 + работы аудита/vision/TLS,
+  не внесённые в git);
+- `/Users/support/go/go-kilg` — устаревший клон (HEAD 402054e —
   ancestor 58831a5, отстал минимум на 3 коммита: C1 b9c08ab, C2 3e9e6fe,
   58831a5), remote тот же (github.com/bazarassa/kilg).
 
 Инцидент: `go-kilg` собрал binaries в 20:40 и занял порты 18080/18081;
-gateway из `kilg` не смог забиндиться, запросы к :18080 обрабатывал
+gateway из `kilg` не смог занять порт, запросы к :18080 обрабатывал
 старый бинарник без C2 — `"stream": false` для heavy игнорировался
-(SSE вместо JSON). После kill устаревших процессов и `make start` из
+(SSE вместо JSON). После остановки устаревших процессов и `make start` из
 `kilg` запрос владельца отрабатывает корректно (один
 `chat.completion`, application/json).
 
 Правила:
 
-1. Держать активным один clone'а; перед `make start` проверять
+1. Держать активным один клон; перед `make start` проверять
    `lsof -nP -iTCP:18080 -sTCP:LISTEN` — процесс может принадлежать
    другому каталогу.
 2. `make stop` из любого каталога убивает оба (pgrep по имени
    binary), но `make start` из старого каталога снова их затеняет.
 3. Для обновления `go-kilg`: `git pull` (fast-forward до 58831a5),
-   но незакоммиченные работы `kilg` (аудит, vision, TLS) в pull не
-   попадут, пока не закоммичены и не запушены.
-4. Регресс-тест формы payload'а владельца добавлен:
+   но работы `kilg` (аудит, vision, TLS), не внесённые в git, в pull не
+   попадут, пока не внесены в git и не отправлены.
+4. Регресс-тест формы payload владельца добавлен:
    `TestChatJSONNonStreamingMultimodalHeavy` (internal/api).
-5. **Синхронизация clone'ов (2026-12-20, третий инцидент того же
-   класса):** работы сессии закоммичены в `kilg` (2dad590 код,
+5. **Синхронизация клонов (2026-12-20, третий инцидент того же
+   класса):** работы сессии внесены в git в `kilg` (2dad590 код,
    bbe35e1 Makefile, 0dacbc4 docs — плюс ранний 58831a5; все
    четыре ждут `git push origin master` — из sandbox SSH-ключ
    недоступен). `go-kilg` обновлён до 0dacbc4 через
    `stash → pull <local-path> → pop`; конфликты (9 файлов)
    разрешены в пользу `kilg` — его дерево оказалось надмножеством
-   stash'а (Stream-флаг CompletedPayload, JobInfo-результаты,
+   stash (Stream-флаг CompletedPayload, JobInfo-результаты,
    worker-модель §8/§9/§14/§21/§55 уже были в kilg). Хвосты
-   сохранены в go-kilg как незакоммиченные: ARCHITECTURE.md
+   сохранены в go-kilg как не внесённые в git: ARCHITECTURE.md
    (восстановлен; kilg удалил его в 3e9e6fe) и переименование
    `test-coverage`→`test-cover` в Makefile. `.env` go-kilg
    смёржен: Kafka TLS из kilg + litellm Inkling fast.llm.net:3090
@@ -403,7 +403,7 @@ gateway из `kilg` не смог забиндиться, запросы к :180
    JSON `chat.completion` за 50с.
 6. **Исправлен Makefile (2026-12-20, второй инцидент того же
    класса):** `start` сам останавливает прежние процессы gateway/
-   worker (pgrep по имени бинарника — убивает и чужие clone'ы),
+   worker (pgrep по имени бинарника — убивает и чужие клоны),
    ждёт их освобождения, пересобирает `build-mac`, запускает с
    окружением только из `.env` и проверяет готовность через
    health-check с внятной ошибкой + хвостом лога вместо тихого
@@ -412,14 +412,14 @@ gateway из `kilg` не смог забиндиться, запросы к :180
    JSON `chat.completion` (HTTP 200, application/json). Путь
    ошибки проверен: занятый порт → `ERROR: gateway not ready` +
    exit 1. Мёртвый `export`-блок и дубль `OPENAI_MODEL` удалены,
-   `clean` починен (см. Repo/Docs hygiene).
+   `clean` исправлен (см. Repo/Docs hygiene).
 
 ## Repo/Docs hygiene (новый раздел, 2026-10-27)
 
 * [ ] Убрать `docs` из .gitignore (игнорировать только `docs/docs.go`, `docs/swagger.json`, `docs/swagger.yaml`).
 * [ ] Убрать `bin/moq` из git (бинарник ставится через `make .install-moq`).
 * [ ] Убрать/документировать `Makefile_bk`, `goprint.sh`, `coverage.out` (stale).
-* [~] Поправить `Makefile`: ✅ 2026-12-20 — мёртвый `export`-блок в `start` удалён (окружение берётся только из `.env`), дублирующийся `OPENAI_MODEL` убран вместе с ним, `clean` чинит `$(PROJECT_BIN_GATEWAY)` → `$(BINARY_PATH_GATEWAY)`, `start` теперь: stop старых процессов (в т.ч. из других clone'ов) → пересборка `build-mac` → запуск → health-check gateway `/ready` и worker `/health` (порты из `.env`, до 30с, при неуспехе — хвост лога и exit 1). Осталось: расхождение `run`/AGENTS.md (mock vs реальная модель).
+* [~] Поправить `Makefile`: ✅ 2026-12-20 — мёртвый `export`-блок в `start` удалён (окружение берётся только из `.env`), дублирующийся `OPENAI_MODEL` убран вместе с ним, `clean` чинит `$(PROJECT_BIN_GATEWAY)` → `$(BINARY_PATH_GATEWAY)`, `start` теперь: stop старых процессов (в т.ч. из других клонов) → пересборка `build-mac` → запуск → health-check gateway `/ready` и worker `/health` (порты из `.env`, до 30с, при неуспехе — хвост лога и exit 1). Осталось: расхождение `run`/AGENTS.md (mock vs реальная модель).
 * [ ] Убрать дефолтный API-ключ-заглушку из `config.go` (`OPENAI_KEY` дефолт «REDACTED» → пустой).
 * [ ] Убрать мёртвый код `terminalChunk` из `chat.go`.
 * [ ] Опечатки/шум в AGENTS.md, PLAN.md, README.md (L4/L8 в ANALYSIS.md).
@@ -473,7 +473,7 @@ gateway из `kilg` не смог забиндиться, запросы к :180
 | AUD-16 | HIGH | [x] | — | Case-insensitive Bearer-схема | Тест `bearer x` |
 | AUD-17 | HIGH | [x] | — | Дефолт `OPENAI_KEY` = "" | Тесты клиентов при пустом ключе |
 | AUD-09 | HIGH | [x] | — | TTL/eviction idem-карты | TTL-тест |
-| AUD-10 | HIGH | [ ] | AUD-09 | TTL job'ов в MemoryStore | Тест eviction |
+| AUD-10 | HIGH | [ ] | AUD-09 | TTL заданий в MemoryStore | Тест eviction |
 | AUD-18 | MEDIUM | [x] | — | Warning-лог при некорректных env | Тест config |
 | AUD-25 | MEDIUM | [~] | — | Kafka TLS/SASL конфиг: TLS ✅ 2026-12-20 (все клиенты + EnsureTopicMaxBytes); SASL — TODO | Тесты kafka (9); live TLS к kafka.llm.net:9093 |
 | AUD-26 | MEDIUM | [ ] | — | CORS-конфиг + rate limit | Тесты |
@@ -495,7 +495,7 @@ gateway из `kilg` не смог забиндиться, запросы к :180
 |----|-----------|--------|-------------|--------|---------------------|
 | AUD-08 | HIGH | [ ] | AUD-03 | Конкурентность worker vs partitions (R6) | Документ/пул горутин |
 | AUD-11 | HIGH | [ ] | — | Курсор/offset вместо full-scan replay (H1) | Бенч/тест |
-| AUD-14 | HIGH | [ ] | — | Заполнить незaliaемые метрики (H6) | Метрики > 0 в тестах |
+| AUD-14 | HIGH | [ ] | — | Заполнить незаполненные метрики (H6) | Метрики > 0 в тестах |
 | AUD-19 | MEDIUM | [ ] | — | `/v1/responses` адаптер (R8) | Тесты после проверки харнесов |
 
 ## Этап 5 — архитектурный рефакторинг
@@ -511,7 +511,7 @@ gateway из `kilg` не смог забиндиться, запросы к :180
 | ID | Приоритет | Статус | Задача | Критерии завершения |
 |----|-----------|--------|--------|---------------------|
 | HYP-2 | LOW | [ ] | NewULID: паника → 500 (решение) | Тест |
-| HYP-3 | LOW | [ ] | UX пустого списка job'ов после рестарта | Документ/фикс |
+| HYP-3 | LOW | [ ] | UX пустого списка заданий после рестарта | Документ/фикс |
 | — | LOW | [ ] | Repo-hygiene раздел ROADMAP выше (gitignore, Makefile, мёртвый код) | Пункты закрыты |
 
 ## Правила ведения
@@ -520,5 +520,5 @@ gateway из `kilg` не смог забиндиться, запросы к :180
    + зелёного `go test ./...` и `go test -race ./...` + проверки
    lint/покрытия затронутых пакетов + проверки BC-инвариантов (PLAN §79.6).
 2. При обнаружении новой проблемы — новая запись AUD-* в PLAN.md §79
-   и строка в appropriate этапе здесь.
+   и строка в соответствующем этапе здесь.
 3. Статусы меняются синхронно в обоих документах.
