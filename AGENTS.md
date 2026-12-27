@@ -16,7 +16,7 @@ Kafka Interference LLM Gateway - Kafka-backed gateway for routing chat completio
 * **Запустить форматирование:** `make fmt`
 * **Запустить форматирование:** `make vet`
 
-## 🧾 Тесты и доументация (Tests & Docs)
+## 🧾 Тесты и документация (Tests & Docs)
 * **Тесты:**
     * `make test`: Быстрый срез для обратной связи.
     * `make test-race`: Полный набор тестов.  
