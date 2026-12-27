@@ -1,6 +1,6 @@
 # KILG 
 
-Kafka Interference LLM Gateway - это Kafka-backed gateway for routing chat completion requests to different LLM providers.
+Kafka Inference LLM Gateway - Kafka-backed gateway for routing chat completion requests to different LLM providers.
 
 Проект находится на начальной стадии разработки. Основная архитектура уже собрана и покрыта базовыми тестами, однако API, конфигурация, обработка ошибок и внутренние контракты ещё могут изменяться без обратной совместимости.
 
