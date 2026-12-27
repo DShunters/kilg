@@ -79,10 +79,10 @@ content-части `image_url` (картинки) и `video_url` (видео) с
 | картинка ≤ 768 KiB base64 (`VISION_DIRECT_MAX_BYTES`) | direct — проксируется модели image-to-text |
 | картинка > 768 KiB base64 | Heavy через Kafka (автоматически) |
 | `max_tokens` выше ёмкости провайдера (ollama 2000 / litellm 20000 / heavy 32000) | Heavy через Kafka |
-| `model:heavy` или без `model` | Heavy через Kafka или модели по умолчанию  |
+| `model:heavy` или без `model` | Heavy через Kafka или модель по умолчанию  |
 | только текст | как прежде (обратная совместимость) |
 
-Heavy — потолок: дальше маршрутизация не перерутингивается.
+Heavy — потолок: выше этого маршрутизация не меняется.
 Ответ клиента всегда в прежнем формате: `stream:false` — один
 объект `chat.completion`, `stream:true` — SSE-чанки; ответ
 heavy-провайдера может содержать `reasoning_content`.
@@ -106,9 +106,9 @@ http.Request, поэтому размер видео не ограничен л�
 аргументов shell («argument list too long»); поддерживается стриминг
 SSE-чанков на лету.
 
-Важно! Видео не получилось просто предедать с помощью curl - по этому нужен специальтный конвертор(можно можно использовать аналогичные скрипты Python/BASH или утилиту на GO)
+Важно! Просто передать видео через curl не получилось — поэтому нужен специальный конвертер (можно использовать аналогичные Python/BASH-скрипты или утилиту на Go).
 
-Еe сборка:
+Сборка:
 ```bash
 go build -o bin/videoask ./cmd/videoask
 
@@ -129,29 +129,29 @@ go run ./cmd/videoask -video clip.mp4 -model litellm \
 (дефолт `mp123`; пустая строка — без Authorization-заголовка),
 `-timeout` (дефолт 15m).
 
-Пакет `internal/videoask` переиспользуем:
+Пакет `internal/videoask` можно переиспользовать:
 `Run(ctx, Options, stdout, stderr)` с `context.Context` —
 удобно для встраивания и тестов.
 
-Легаси: `scripts/video-request.sh` (bash+python3, `curl -d
-@file`) сохранён для обратной совместимости и не будет
+Устаревший вариант: `scripts/video-request.sh` (bash+python3,
+`curl -d @file`) сохранён для обратной совместимости и не будет
 развиваться.
 
 Маршрутизация во всех случаях одинаковая: видео ≤30с +
 `model:litellm` → direct-путь LiteLLM; >30с или неизвестная
 длительность → автоматически Heavy через Kafka (gateway
-залогирует `routing to heavy by video duration`).
+запишет в лог `routing to heavy by video duration`).
 
 Ограничения размера (видео больше 10 MiB):
 
 - тело запроса > `MAX_REQUEST_BYTES` (дефолт 10 MiB) — 413;
 - heavy-маршрут: сообщение Kafka > `KAFKA_MAX_MESSAGE_BYTES`
-  (дефолт 10 MiB; топичный `max.message.bytes` поднимается
+  (дефолт 10 MiB; топиковый `max.message.bytes` поднимается
   автоматически при старте);
 - запись/чтение крупных сообщений по TLS ограничены
-  `KAFKA_REQUEST_TIMEOUT` (дефолт 30с; AUD-32: 45 MiB при
-  uplink < 1.5 MiB/s не укладываются в 30с на попытку, и после
-  10 ретаев ≈ 5 минут gateway отвечает
+  `KAFKA_REQUEST_TIMEOUT` (дефолт 30 с; AUD-32: 45 MiB при
+  uplink < 1.5 MiB/s не укладывается в 30 с за попытку, и после
+  10 ретраев ≈ 5 минут gateway возвращает
   `write tcp ... i/o timeout`).
 
 Для больших видео поднимите переменные в `.env` (например,
@@ -161,7 +161,7 @@ go run ./cmd/videoask -video clip.mp4 -model litellm \
 
 ### IMAGEASK
 
-C помошью сервиса можно также попросить сделать описание изображения и получить такой же ответ,  как от обычной image-to-text LLM. 
+С помощью сервиса можно также запросить описание изображения и получить такой же ответ, как от обычной image-to-text LLM.
 Пример: картинка (аналогично, часть `image_url`):
 
 ```bash
@@ -184,14 +184,14 @@ curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
   10 MiB; 413 при превышении) — это же ограничение и для
   Kafka-сообщений (`KAFKA_MAX_MESSAGE_BYTES`, дефолт 10 MiB);
 - direct-модель LiteLLM должна поддерживать видео (модель
-  gemma-4-E4B только картинки; для коротких видео нужна видео-совместимая модель, 
+  gemma-4-E4B поддерживает только картинки; для коротких видео нужна видео-совместимая модель,
   например Inkling); heavy (Qwen3.8-27B) поддерживает и фото, и видео;
 - ollama-путь multimodal-контент пока сериализует в строку prompt (AUD-33).
 
 
 ## EMBEDDING
 
-Пример отправки запроса эмбединга nomic-embed-text:latest
+Пример отправки запроса эмбеддинга nomic-embed-text:latest
 
 ```
 curl -H "Content-Type: application/json" -H "Authorization: Bearer mp123"  --fail-with-body \
@@ -209,7 +209,7 @@ curl -H "Content-Type: application/json" -H "Authorization: Bearer mp123"  --fai
   }'
 ```
 
-Пример отправки запроса эмбединга к bge-m3:latest
+Пример отправки запроса эмбеддинга к bge-m3:latest
    
 ```
 curl -H "Content-Type: application/json" -H "Authorization: Bearer mp123"  --fail-with-body \
@@ -226,19 +226,19 @@ curl -H "Content-Type: application/json" -H "Authorization: Bearer mp123"  --fai
     "keep_alive": "30m"
   }'
 ```
-Провайдеры одной модели объединяются в HA-кластер: reliability — failover, parallel — шардинг input, quality — строгий primary. Пусто = legacy (только ollama). Режимы эмбадинга: 
+Провайдеры одной модели объединяются в HA-кластер: reliability — failover, parallel — шардинг input, quality — строгий primary. Пустое значение = legacy (только ollama). Режимы эмбеддинга:
 ```
-reliability с failover-цепочкой дает отказоустойчивость (нужно несколько однотипных провайдеров); 
+reliability с failover-цепочкой даёт отказоустойчивость (нужно несколько однотипных провайдеров);
 parallel — шардинг input по совместимым провайдерам позволяет ускорить обработку; 
-quality — строгий одиночный primary провайдер, подойдет в случае когда  качество важнее скорости и ошибки не критичны.
+quality — строгий одиночный primary-провайдер, подойдёт в случае, когда качество важнее скорости, а ошибки не критичны.
 ```
-Настроить провайдеров эмбединга и изменить режим работы можно, через переменные окружения, так и веб-интерфейс.
+Настроить провайдеров эмбеддинга и изменить режим работы можно через переменные окружения и через веб-интерфейс.
 
 
 ## METRICS
 
 
-Можно подключать, как классических Openai провайдеров LLM вроде lama.ccp, так и любой кастомный экспортер GPU. 
+Можно подключать как классических OpenAI LLM-провайдеров вроде llama.cpp, так и любой кастомный GPU-экспортер.
 
 
 ### Observability: метрики (AUD-34)
@@ -248,9 +248,9 @@ Gateway (`:18080/metrics`) и worker (`:18081/metrics`) отдают
 Prometheus exposition. Каждый запрос коррелируется через
 `request_id` (ULID): он присутствует во всех структурированных
 логах жизненного цикла (маршрутизация, постановка в очередь,
-старт/завершение на worker'е), в jobs store и в SSE id событий.
-Метрики агрегированы (request_id намеренно НЕ метка —
-кардинальность).
+старт/завершение на worker'е), в jobs store и в идентификаторах SSE-событий.
+Метрики агрегированы (request_id намеренно не является меткой —
+из-за кардинальности).
 
 Метрики gateway/worker:
 
@@ -262,7 +262,7 @@ Prometheus exposition. Каждый запрос коррелируется че
 | `llm_queue_duration_seconds{provider}` | histogram | worker (от CreatedAt до старта генерации) |
 | `llm_generation_duration_seconds{provider}` | histogram | worker |
 | `llm_tokens_total{type}` | counter | worker |
-| `llm_reasoning_tokens_total` | counter | worker (когда провайдер репортит reasoning-токены; llama.cpp/Inkling пока нет) |
+| `llm_reasoning_tokens_total` | counter | worker (когда провайдер сообщает reasoning-токены; llama.cpp/Inkling пока нет) |
 | `llm_output_tokens_total` | counter | worker |
 | `kafka_publish_total{topic,result}` / `kafka_publish_errors_total{topic}` | counter | gateway и worker |
 | `kafka_consumer_lag{topic,partition}` | gauge | worker (KAFKA_LAG_INTERVAL, дефолт 15с) |
@@ -270,8 +270,8 @@ Prometheus exposition. Каждый запрос коррелируется че
 | `llm_reconnects_total` | counter | gateway |
 | `llm_replayed_events_total` | counter | gateway |
 
-Метрики провайдеров (AUD-34): gateway фоново скрейпит endpoints
-метрик провайдеров и ре-экспонирует их на своём `/metrics` с
+Метрики провайдеров (AUD-34): gateway в фоне запрашивает endpoints
+метрик провайдеров и повторно экспонирует их на своём `/metrics` с
 добавленной меткой `provider` (имена метрик провайдеров не
 меняются — `llamacpp:*`, `nvidia_gpu_*`). Настройка:
 
@@ -282,7 +282,7 @@ PROVIDER_METRICS_TIMEOUT=10s             # таймаут одного скре�
 PROVIDER_METRICS_TARGETS="heavy|https://deep.llm.net:9400/metrics|MEGASECRET1;heavy|https://deep.llm.net/metrics|MEGASECRET1;litellm|http://fast.llm.net:9400/metrics;litellm|http://fast.llm.net:8090/metrics|MEGASECRET2"
 ```
 
-Тут все ручки /metrics отдают ванильные метрики  Lama.cpp, сокет с портом :9400/metrics - отдает кастомные метрики с хоста с GPU.
+Здесь все эндпоинты /metrics отдают стандартные метрики llama.cpp; сокет с портом :9400/metrics отдаёт кастомные метрики с GPU-хоста.
 
 Формат `PROVIDER_METRICS_TARGETS`: записи `provider|url|apiKey`
 через `;` (apiKey необязателен; несколько URL одного провайдера —
@@ -293,7 +293,7 @@ PROVIDER_METRICS_TARGETS="heavy|https://deep.llm.net:9400/metrics|MEGASECRET1;he
 `provider_metrics_scrape_errors_total{provider,url}`,
 `provider_metrics_last_scrape_timestamp_seconds{provider,url}`.
 Ошибки скрейпа не прерывают gateway: последний снимок провайдера
-сохраняется, `up=0` сигнализирует устаревает.
+сохраняется, `up=0` сигнализирует об устаревании.
 
 ### Примеры запросов метрик (curl)
 
@@ -332,9 +332,9 @@ curl -sS -H 'Authorization: Bearer mp123' http://127.0.0.1:18081/metrics | grep 
 
 ```bash
 # heavy (llama.cpp) — требует Bearer-ключ (OPENAI_KEY)
-> Хосты `*.llm.net` и ключи `MEGASECRET*` — плейсхолдеры схемы
-> документирования; реальные адреса и ключи лежат в `.env`
-> (см. `PROVIDER_METRICS_TARGETS`, `OPENAI_BASE_URL`).
+# Хосты `*.llm.net` и ключи `MEGASECRET*` — плейсхолдеры схемы
+# документирования; реальные адреса и ключи лежат в `.env`
+# (см. `PROVIDER_METRICS_TARGETS`, `OPENAI_BASE_URL`).
 
 curl -sS -H 'Authorization: Bearer MEGASECRET1' https://deep.llm.net/metrics
 
@@ -343,17 +343,18 @@ curl -sS -H 'Authorization: Bearer MEGASECRET2' https://deep.llm.net:9400/metric
 
 
 # litellm llama.cpp — требует LITELLM_API_KEY (без ключа 401)
-curl -sS  -H 'Authorization: Bearer MEGASECRET2' http://fast.llm.net:8090/metrics 
-```
+curl -sS -H 'Authorization: Bearer MEGASECRET2' http://fast.llm.net:8090/metrics
+
 # litellm GPU-экспортер (энергия/стоимость) — без авторизации
-curl -sS -H 'Authorization: Bearer MEGASECRET2' http://fast.llm.net:9400/metrics
+curl -sS http://fast.llm.net:9400/metrics
+```
 
 
-Чтобы llama.cpp самого litellm тоже попадал на `/metrics`
+Чтобы llama.cpp самого LiteLLM тоже попадал на `/metrics`
 gateway (метки `llamacpp:*{provider="litellm"}`), дополните
 `PROVIDER_METRICS_TARGETS` записями и перезапустите
 `make start`. Запись `heavy|https://deep.llm.net:9400/metrics`
-— заготовка: когда на хосте heavy появится GPU-экспортер:
+— заготовка: она понадобится, когда на хосте heavy появится GPU-экспортер:
 
 ```bash
 PROVIDER_METRICS_TARGETS="heavy|https://deep.llm.net:9400/metrics;heavy|https://deep.llm.net/metrics|MEGASECRET1;litellm|http://fast.llm.net:9400/metrics;litellm|http://fast.llm.net:8090/metrics|MEGASECRET2"
@@ -379,10 +380,10 @@ PROVIDER_METRICS_TARGETS="heavy|https://deep.llm.net:9400/metrics;heavy|https://
 
 ## Административный UI (AUD-37)
 
-Встроенный SPA («River Vision») на `/` gateway-порта — один
+Встроенный SPA («River Vision») на `/` gateway — один
 бинарник, без CORS и без отдельного веб-сервера. Страницы:
-Dashboard, Traffic Flow, Providers, Jobs, Metrics (Grafana-style
-поиск метрик и графики), Kafka (настройки, статус брокеров, HA),
+Dashboard, Traffic Flow, Providers, Jobs, Metrics (поиск метрик и графики в стиле Grafana),
+Kafka (настройки, статус брокеров, HA),
 Events (SSE-поток задач), Settings.
 
 ### Сборка фронтенда — нужен pnpm
@@ -411,11 +412,11 @@ make test-frontend          # vitest (41 тест)
 
 ### Авторизация UI
 
-Логин/пароль по умолчанию `admin:admin` ( HttpOnly
+Логин/пароль по умолчанию `admin:admin` (HttpOnly
 session-cookie, HMAC-SHA256). Переменные окружения:
 
 ```bash
-UI_ENABLED=true             # выключить UI целиком
+UI_ENABLED=false            # выключить UI целиком
 UI_ADMIN_USER=admin
 UI_ADMIN_PASSWORD=admin     # обязательно смените для продакшена
 UI_SESSION_SECRET=          # пустой — случайный ключ (сессии
@@ -431,7 +432,7 @@ UI-сессия также авторизует `GET /metrics` и worker-мет�
 ## Gateway
 
 
-Это основной компонент системы - входная точка.
+Это основной компонент системы — входная точка.
 Текущий Gateway уже делает:
                             
 ```text
@@ -476,7 +477,7 @@ llm.requests
     
 ---
       
-# Но есть один важный архитектурный нюанс
+### Важный архитектурный нюанс
       
 **Gateway не читает `llm.completed` в текущей реализации.**
                             
@@ -492,9 +493,9 @@ llm.events
 ```
   
 для других downstream consumers.
-Это нормально и я бы **не объединял эти два топика**.
-  
-Получается чёткое разделение:
+Это нормально; эти два топика не следует объединять.
+
+Формируется чёткое разделение:
 ```text    
 | Topic           | Назначение                               |
 | --------------- | ---------------------------------------- |
@@ -526,7 +527,7 @@ curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
     "messages": [
       {
         "role": "system",
-        "content": "Ты популяный русский писатель"
+        "content": "Ты популярный русский писатель"
       },
       {
         "role": "user",
@@ -545,7 +546,7 @@ curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
     "messages": [
       {
         "role": "system",
-        "content": "Ты популяный русский писатель"
+        "content": "Ты популярный русский писатель"
       },
       {
         "role": "user",
@@ -564,7 +565,7 @@ curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
     "messages": [
       {
         "role": "system",
-        "content": "Ты популяный русский писатель"
+        "content": "Ты популярный русский писатель"
       },
       {
         "role": "user",
@@ -613,10 +614,10 @@ export DEFAULT_MODEL=heavy
 
 ### AIROUTING
 
-Повлиять на изменение маршрута к провайдеру можно не только путем явного его указания, но и с помощью пердачи в запросе max_tokens
+Повлиять на изменение маршрута к провайдеру можно не только путём явного указания, но и передачей max_tokens в запросе.
   
 
-"max_tokens": 80000  -->  heavy  
+"max_tokens": 80000 → heavy
 
 ```
 curl -N -sS http://localhost:18080/v1/chat/completions \
@@ -627,7 +628,7 @@ curl -N -sS http://localhost:18080/v1/chat/completions \
     "messages": [
       {
         "role": "system",
-        "content": "Ты популяный русский писатель"
+        "content": "Ты популярный русский писатель"
       },
       {
         "role": "user",
@@ -640,7 +641,7 @@ curl -N -sS http://localhost:18080/v1/chat/completions \
   }'    
 ```
 
-Запрос ниже уйдет провайдеру litellm "max_tokens": 8000  --> litellm
+Запрос ниже уйдёт к провайдеру litellm: "max_tokens": 8000.
 
 ```
 curl -N -sS http://localhost:18080/v1/chat/completions \
@@ -651,7 +652,7 @@ curl -N -sS http://localhost:18080/v1/chat/completions \
     "messages": [
       {
         "role": "system",
-        "content": "Ты популяный русский писатель"
+        "content": "Ты популярный русский писатель"
       },
       { 
         "role": "user",
@@ -664,7 +665,7 @@ curl -N -sS http://localhost:18080/v1/chat/completions \
   }'
 ``` 
 
-Запросы с небольшим max_tokens остаются провайдеру оллама 1024 --> ollama
+Запросы с небольшим max_tokens (например, 1024) остаются у провайдера ollama.
 
 ```
 curl -N -sS http://localhost:18080/v1/chat/completions \
@@ -675,7 +676,7 @@ curl -N -sS http://localhost:18080/v1/chat/completions \
     "messages": [
       {
         "role": "system",
-        "content": "Ты популяный русский писатель"
+        "content": "Ты популярный русский писатель"
       },
       {
         "role": "user",
@@ -741,7 +742,7 @@ curl -N -sS http://localhost:18080/v1/chat/completions \
                             Client
 ```
 
-В итоге ожидается, что даже запросы, которые были зарегистрированы, но ушли в статус  failed - не пропадут, если клиент передаст в запросе Idempotency-Key и данные в Kafka к этому периоду еще не успеют аннигилироваться(по умолчанию этот период равен неделе). 
+Ожидается, что даже зарегистрированные запросы, ушедшие в статус failed, не будут потеряны, если клиент передаст в запросе Idempotency-Key и данные в Kafka к этому моменту ещё не успеют удалиться (по умолчанию этот период равен неделе).
 ```
 curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
   -H 'Authorization: Bearer mp123' \
@@ -752,7 +753,7 @@ curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
     "messages": [
       {
         "role": "system",
-        "content": "Ты популяный русский писатель"
+        "content": "Ты популярный русский писатель"
       },
       {
         "role": "user",
@@ -765,13 +766,13 @@ curl -N -sS http://127.0.0.1:18080/v1/chat/completions \
   }'
 ```
 После обрыва соединения отправляется точно такой же запрос с тем же ключом.
-Если результат уже сформирован, KILG возвращает его из хранилища*, не запуская inference повторно.
+Если результат уже сформирован, KILG возвращает его из хранилища, не запуская генерацию повторно.
 
 
 ### Асинхронный режим
 
 
-Планируется использовать async mode для потенциально долгих запросов с большим значением "max_tokens".
+Планируется использовать async mode для потенциально длительных запросов с большим значением "max_tokens".
 
 Почему нужен async mode?
 
@@ -804,9 +805,9 @@ standard mode
 async mode
 ```
 
-используется для потенциально долгих запросов - это единственный архитектурно надёжный вариант.
+используется для потенциально длительных запросов — это единственный архитектурно надёжный вариант.
 
 
-# MIT Licence
+# MIT License
 
 Authored by DShunters, 2026
